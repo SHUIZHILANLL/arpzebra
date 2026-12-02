@@ -1,0 +1,629 @@
+#!/usr/bin/env python3
+"""
+arpZebra v3 - 前端重写版
+复用 arzebra_v2 的全部后端 API，只提供新的、健壮的界面
+
+用法（管理员 PowerShell）:
+  python arzebra_v3.py
+浏览器打开: http://127.0.0.1:5005/v3
+"""
+import sys
+import time
+
+sys.path.insert(0, r"D:\vm\setup")
+
+import arzebra_v2 as core          # 复用后端
+from flask import jsonify, render_template_string
+
+app = core.app
+S = core.S
+
+PAGE = r"""
+<!DOCTYPE html>
+<html lang="zh">
+<head>
+<meta charset="utf-8">
+<title>arpZebra v3</title>
+<style>
+*{box-sizing:border-box;margin:0;padding:0}
+:root{
+  --bg:#0b0f16; --panel:#121821; --bd:#253044; --fg:#d8dee9; --dim:#7a8699;
+  --ok:#2ea043; --warn:#d29922; --err:#f85149; --info:#388bfd; --acc:#a371f7;
+}
+body{background:var(--bg);color:var(--fg);font:13px/1.55 "Consolas","Menlo",monospace;padding:10px}
+
+/* 顶栏 */
+.topbar{display:flex;align-items:center;gap:10px;background:var(--panel);
+  border:1px solid var(--bd);border-radius:8px;padding:8px 12px;margin-bottom:10px}
+.topbar .title{color:var(--ok);font-weight:700;letter-spacing:2px;font-size:14px}
+.topbar select{width:280px}
+.topbar .mesh{color:var(--dim);font-size:12px}
+.topbar .mesh b{color:var(--fg);font-weight:normal}
+.badge{display:inline-flex;align-items:center;gap:5px;padding:3px 9px;border-radius:20px;
+  font-size:11px;border:1px solid var(--bd)}
+.badge .dot{width:7px;height:7px;border-radius:50%;background:#3b4556}
+.badge.on{border-color:var(--ok);color:var(--ok)}
+.badge.on .dot{background:var(--ok);box-shadow:0 0 6px var(--ok)}
+.badge.run{border-color:var(--acc);color:var(--acc)}
+.badge.run .dot{background:var(--acc);box-shadow:0 0 6px var(--acc)}
+
+input,select,textarea,button{
+  background:#0a0e14;color:var(--fg);border:1px solid var(--bd);
+  border-radius:5px;padding:6px 9px;font:inherit;font-size:12px;outline:none}
+input:focus,select:focus,textarea:focus{border-color:var(--info)}
+button{cursor:pointer;transition:all .12s;white-space:nowrap}
+button:hover:not(:disabled){background:#1a2332;border-color:var(--info)}
+button:disabled{opacity:.45;cursor:not-allowed}
+button.pri{background:#1f6f3f;border-color:var(--ok);color:#d7f5e0;font-weight:600}
+button.pri:hover:not(:disabled){background:#238636}
+button.dan{background:#7d2020;border-color:var(--err);color:#ffd7d7;font-weight:600}
+button.dan:hover:not(:disabled){background:#9e2a2a}
+
+/* 布局 */
+.wrap{display:grid;grid-template-columns:400px 1fr;gap:10px}
+.card{background:var(--panel);border:1px solid var(--bd);border-radius:8px;
+  padding:11px;margin-bottom:10px}
+.card h3{font-size:11px;color:var(--info);letter-spacing:1.4px;
+  text-transform:uppercase;margin-bottom:9px;font-weight:600;
+  display:flex;justify-content:space-between;align-items:center}
+.card h3 .cnt{color:var(--dim);font-size:10px;letter-spacing:0}
+
+/* 按钮行 */
+.btnrow{display:flex;gap:6px;margin-bottom:8px}
+.btnrow button{flex:1}
+.btnrow input{flex:1;min-width:0}
+
+/* 设备表 */
+#devWrap{max-height:300px;overflow-y:auto;border-top:1px solid var(--bd);margin-top:4px}
+table{width:100%;border-collapse:collapse;font-size:11.5px}
+th{text-align:left;color:var(--dim);font-weight:normal;padding:5px 4px;
+  border-bottom:1px solid var(--bd);font-size:10px;letter-spacing:.5px}
+td{padding:5px 4px;border-bottom:1px solid #131a24}
+tr.dev{cursor:pointer}
+tr.dev:hover{background:#182130}
+tr.sel{background:#1c3a5e !important;outline:1px solid var(--info)}
+tr.dis{opacity:.38;cursor:not-allowed}
+.tag{display:inline-block;padding:1px 5px;border-radius:3px;font-size:9px;
+  margin-right:3px;background:#1c3a5e;color:#79c0ff}
+.tag.gw{background:#3d2a06;color:#e3b341}
+.tag.me{background:#12351f;color:#56d364}
+.tag.w{background:#2d1b4e;color:#c297ff}
+.tag.s{background:#0d2d4d;color:#6cb6ff}
+.tag.p{background:#3d2a06;color:#f0c674}
+
+/* 统计 */
+.stats{display:grid;grid-template-columns:repeat(4,1fr);gap:8px;margin-bottom:10px}
+.stat{background:#0d131c;border:1px solid var(--bd);border-radius:6px;padding:8px;text-align:center}
+.stat .v{font-size:19px;font-weight:700;line-height:1.15;color:var(--ok)}
+.stat .v.acc{color:var(--acc)}
+.stat .l{font-size:9.5px;color:var(--dim);letter-spacing:.8px;margin-top:2px}
+canvas{width:100%;height:64px;display:block;margin:4px 0 8px;background:#0d131c;
+  border:1px solid var(--bd);border-radius:6px}
+
+/* 键值行 */
+.kv{display:flex;justify-content:space-between;padding:3px 0;font-size:12px}
+.kv .k{color:var(--dim)}
+.kv .v{color:var(--fg)}
+.mono{font-family:monospace;font-size:11px;color:var(--dim)}
+
+/* DNS 列表 */
+#dnsWrap{max-height:210px;overflow-y:auto}
+#dnsWrap div{display:flex;gap:8px;padding:2.5px 0;border-bottom:1px solid #131a24;font-size:11.5px}
+#dnsWrap .t{color:var(--dim);flex:0 0 62px}
+#dnsWrap .q{flex:1;word-break:break-all}
+#dnsWrap .q.hit{color:var(--ok)}
+#dnsWrap .q.pass{color:#8b98ab}
+
+/* 操作日志 */
+#logWrap{max-height:150px;overflow-y:auto;font-size:11.5px;background:#0a0e14;
+  border:1px solid var(--bd);border-radius:5px;padding:6px}
+.logline{padding:1.5px 0;border-bottom:1px solid #10161f;word-break:break-all}
+.logline .ts{color:#4b5563;margin-right:8px}
+.logline.ok{color:#56d364}
+.logline.err{color:#f85149}
+.logline.warn{color:#e3b341}
+.logline.info{color:#8b98ab}
+.errbar{color:var(--err);font-size:11px;margin-top:6px;min-height:16px}
+</style>
+</head>
+<body>
+
+<div class="topbar">
+  <span class="title">arpZebra</span>
+  <select id="ifSel"></select>
+  <span class="mesh" id="mesh">加载中...</span>
+  <span style="margin-left:auto" class="badge" id="bWatch"><span class="dot"></span><span id="bWatchT">未监听</span></span>
+  <span class="badge" id="bRun"><span class="dot"></span><span id="bRunT">未运行</span></span>
+</div>
+
+<div class="wrap">
+  <!-- 左 -->
+  <div>
+    <div class="card">
+      <h3>设备发现 <span class="cnt" id="devCnt">0 台</span></h3>
+      <div class="btnrow">
+        <button id="btnAuto">◉ 自动发现</button>
+        <button id="btnWatch">▶ 开始监听</button>
+      </div>
+      <div class="btnrow">
+        <button id="btnScan">扫描 /24</button>
+      </div>
+      <div class="btnrow">
+        <input id="manualIp" placeholder="手动输入 IP（加入持续探测）">
+        <button id="btnProbe" style="flex:0 0 62px">探测</button>
+      </div>
+      <div class="errbar" id="probeMsg"></div>
+      <div id="devWrap">
+        <table>
+          <thead><tr><th>IP</th><th>MAC</th><th>状态</th><th>来源</th></tr></thead>
+          <tbody id="devBody">
+            <tr><td colspan="4" style="text-align:center;color:#4b5563;padding:14px">
+              点「自动发现」或「开始监听」</td></tr>
+          </tbody>
+        </table>
+      </div>
+    </div>
+
+    <div class="card">
+      <h3>操作日志</h3>
+      <div id="logWrap"><div class="logline info"><span class="ts">--:--:--</span>界面已加载</div></div>
+    </div>
+  </div>
+
+  <!-- 右 -->
+  <div>
+    <div class="card">
+      <h3>欺骗状态</h3>
+      <div class="stats">
+        <div class="stat"><div class="v" id="sElapsed">00:00:00</div><div class="l">运行时间</div></div>
+        <div class="stat"><div class="v" id="sRx">0</div><div class="l">捕获包</div></div>
+        <div class="stat"><div class="v" id="sFwd">0</div><div class="l">已转发</div></div>
+        <div class="stat"><div class="v acc" id="sDns">0</div><div class="l">DNS 伪造</div></div>
+      </div>
+      <canvas id="flow"></canvas>
+      <div class="kv"><span class="k">目标 IP</span><span class="v" id="kTgt">-</span></div>
+      <div class="kv"><span class="k">目标 MAC</span><span class="v mono" id="kTmac">-</span></div>
+      <div class="kv"><span class="k">流量 出/入</span><span class="v" id="kBytes">-</span></div>
+      <div class="btnrow" style="margin-top:10px;margin-bottom:0">
+        <button class="pri" id="btnStart">▶ 开始欺骗</button>
+        <button class="dan" id="btnStop">■ 停止</button>
+      </div>
+      <div class="errbar" id="errBox"></div>
+    </div>
+
+    <div class="card">
+      <h3>DNS 规则 <span class="cnt" id="dnsCnt">0 条</span></h3>
+      <textarea id="dnsText" rows="5" style="width:100%;font-size:11.5px"
+placeholder="dns:
+  - match: &quot;.*bilibili\.com&quot;
+    address: 172.20.149.52"></textarea>
+      <div class="btnrow" style="margin-top:8px;margin-bottom:0">
+        <button id="btnDns">应用规则</button>
+        <span class="mono" style="flex:1;text-align:right;align-self:center">
+          匹配的域名返回伪造 IP</span>
+      </div>
+    </div>
+
+    <div class="card">
+      <h3>实时 DNS <span class="cnt" id="dnsLogCnt">0</span></h3>
+      <div id="dnsWrap"><div style="color:#4b5563">等待...</div></div>
+    </div>
+  </div>
+</div>
+
+<script>
+"use strict";
+
+/* ---------- 工具 ---------- */
+const $ = id => document.getElementById(id);
+
+function nowTs(){
+  const d = new Date();
+  const p = n => String(n).padStart(2,'0');
+  return p(d.getHours())+':'+p(d.getMinutes())+':'+p(d.getSeconds());
+}
+
+function log(msg, type){
+  const box = $('logWrap');
+  const el = document.createElement('div');
+  el.className = 'logline ' + (type || 'info');
+  const ts = document.createElement('span');
+  ts.className = 'ts'; ts.textContent = nowTs();
+  el.appendChild(ts);
+  el.appendChild(document.createTextNode(msg));
+  box.insertBefore(el, box.firstChild);
+  while(box.children.length > 120) box.removeChild(box.lastChild);
+}
+
+/* 统一请求：带超时，后端卡住也不会永远等 */
+async function call(path, body, timeoutMs){
+  const ctl = new AbortController();
+  const limit = timeoutMs || 12000;
+  const timer = setTimeout(() => ctl.abort(), limit);
+  try{
+    const opt = { signal: ctl.signal };
+    if(body !== undefined){
+      opt.method = 'POST';
+      opt.headers = {'Content-Type':'application/json'};
+      opt.body = JSON.stringify(body);
+    }
+    const r = await fetch(path, opt);
+    const d = await r.json();
+    return d;
+  }catch(e){
+    if(e && e.name === 'AbortError'){
+      return {ok:false, error:'请求超时('+(limit/1000)+'秒)'};
+    }
+    return {ok:false, error:'网络错误: '+(e && e.message ? e.message : e)};
+  }finally{
+    clearTimeout(timer);
+  }
+}
+
+/* 按钮忙碌包装：点击立即反馈，结束后不等待，由 poll 更新文字 */
+async function busy(btn, busyText, fn){
+  if(btn.disabled) return;
+  btn.disabled = true;
+  btn.textContent = busyText;
+  try{
+    await fn();
+  }catch(e){
+    log('异常: '+e.message, 'err');
+  }finally{
+    btn.disabled = false;
+    // 不 await：避免 poll 卡住导致按钮一直"处理中"
+    pollOnce().catch(()=>{});
+  }
+}
+
+/* ---------- 状态 ---------- */
+let ifaces = [];
+let selected = null;          // 选中的目标 IP
+let lastDevKey = '';          // 设备列表缓存键
+let lastErr = '';             // 后端错误去重
+const ENTERED = new Set();    // 已记录过的设备，避免日志刷屏
+
+/* ---------- 网卡 ---------- */
+async function loadIfaces(){
+  const d = await call('/api/ifaces');
+  if(!d.ok){ log('获取网卡失败: '+d.error, 'err'); return; }
+  ifaces = d.ifaces || [];
+  const sel = $('ifSel');
+  sel.innerHTML = '';
+  ifaces.forEach((x,i)=>{
+    const o = document.createElement('option');
+    o.value = i;
+    o.textContent = x.desc + '  (' + x.ip + ')';
+    sel.appendChild(o);
+  });
+  if(!ifaces.length){ log('没有可用网卡', 'err'); return; }
+
+  let idx = ifaces.findIndex(x => (x.ip||'').startsWith('172.20.'));
+  if(idx < 0) idx = ifaces.findIndex(x => /Realtek|WiFi|Wireless/i.test(x.desc||''));
+  if(idx < 0) idx = 0;
+  sel.value = idx;
+  await applyIface();
+}
+
+async function applyIface(){
+  const i = parseInt($('ifSel').value, 10) || 0;
+  const w = ifaces[i];
+  if(!w) return;
+  const d = await call('/api/select', w);
+  if(!d.ok){ log('选网卡失败: '+d.error, 'err'); return; }
+  $('mesh').innerHTML = 'IP <b>'+(d.my_ip||'-')+'</b> · 网关 <b>'+(d.gateway||'-')+'</b>';
+  log('网卡已选: '+w.desc, 'ok');
+}
+
+/* select 不能用 busy（会清空选项），单独处理 */
+$('ifSel').onchange = async () => {
+  try{ await applyIface(); }
+  catch(e){ log('切换网卡异常: '+e.message, 'err'); }
+};
+
+/* ---------- 自动发现 ---------- */
+$('btnAuto').onclick = () => busy($('btnAuto'), '切换中...', async () => {
+  const on = $('btnAuto').classList.contains('pri');
+  const d = on
+    ? await call('/api/auto/stop', {})
+    : await call('/api/auto/start', {});
+  if(d.ok){
+    log(on ? '自动发现已关闭' : '自动发现已开启（每 15 秒轮询已知 IP）', 'ok');
+  }else{
+    log('自动发现切换失败: '+d.error, 'err');
+  }
+  await pollOnce();
+});
+
+/* ---------- 监听 ---------- */
+$('btnWatch').onclick = () => busy($('btnWatch'), '处理中...', async () => {
+  const running = $('bWatch').classList.contains('on');
+  const d = running
+    ? await call('/api/watch/stop', {})
+    : await call('/api/watch/start', {});
+  if(d.ok) log(running ? '监听已停止' : '监听已启动', 'ok');
+  else log('监听操作失败: '+d.error, 'err');
+  await pollOnce();
+});
+
+/* ---------- 扫描 ---------- */
+$('btnScan').onclick = () => busy($('btnScan'), '扫描中...', async () => {
+  const d = await call('/api/scan', {});
+  if(!d.ok){ log('扫描失败: '+d.error, 'err'); $('probeMsg').textContent = d.error; return; }
+  log(`扫描 ${d.scanned} · 响应 ${d.total} · 代答 ${d.spoofed} · 新增 ${d.found}`, 'ok');
+  $('probeMsg').textContent = `扫描 ${d.scanned}：真实设备 ${d.found} 台`;
+  await pollOnce();
+});
+
+/* ---------- 探测（同时加入自动探测候选）---------- */
+$('btnProbe').onclick = () => busy($('btnProbe'), '...', async () => {
+  const ip = $('manualIp').value.trim();
+  if(!ip){ log('请输入目标 IP', 'warn'); return; }
+  // 先加入候选，这样即使现在离线，自动发现也会持续探测它
+  await call('/api/add', {ip});
+  const d = await call('/api/probe', {ip});
+  if(!d.ok){
+    log('探测失败: '+d.error+'（已加入候选，上线后会自动出现）', 'warn');
+    $('probeMsg').textContent = ip+' 当前离线，已加入自动探测列表';
+    return;
+  }
+  if(d.is_gateway){
+    log(ip+' 返回网关 MAC，目标可能离线', 'warn');
+    $('probeMsg').textContent = ip+' → 网关 MAC（离线或代答）';
+    return;
+  }
+  selected = d.ip;
+  log(`探测成功 ${d.ip} → ${d.mac}`, 'ok');
+  $('probeMsg').textContent = `✓ ${d.ip}  ${d.mac}  已设为目标`;
+  await pollOnce();
+});
+
+/* ---------- DNS 规则 ---------- */
+$('btnDns').onclick = () => busy($('btnDns'), '应用中...', async () => {
+  const d = await call('/api/dns', {text: $('dnsText').value});
+  if(d.ok) log('DNS 规则已应用：'+d.count+' 条', 'ok');
+  else log('规则应用失败: '+d.error, 'err');
+});
+
+/* ---------- 开始/停止 ---------- */
+$('btnStart').onclick = () => busy($('btnStart'), '启动中...', async () => {
+  if(!selected){ log('请先从设备列表选择一个目标', 'warn'); alert('请先选择目标设备'); return; }
+  const d = await call('/api/start', {target: selected});
+  if(!d.ok){
+    log('启动失败: '+d.error, 'err');
+    $('errBox').textContent = d.error;
+    return;
+  }
+  log('ARP 欺骗已启动，目标 '+d.target+' ('+d.target_mac+')', 'ok');
+  $('errBox').textContent = '';
+  await pollOnce();
+});
+
+$('btnStop').onclick = () => busy($('btnStop'), '停止中...', async () => {
+  const d = await call('/api/stop', {});
+  if(d.ok) log('已停止，ARP 表已恢复', 'ok');
+  else log('停止失败: '+d.error, 'err');
+  await pollOnce();
+});
+
+/* ---------- 渲染 ---------- */
+
+function fmtHms(s){
+  const h = String(Math.floor(s/3600)).padStart(2,'0');
+  const m = String(Math.floor(s%3600/60)).padStart(2,'0');
+  const x = String(s%60).padStart(2,'0');
+  return h+':'+m+':'+x;
+}
+function fmtKb(n){
+  return n > 1048576 ? (n/1048576).toFixed(1)+' MB' : (n/1024).toFixed(1)+' KB';
+}
+
+function renderBadges(d){
+  const bw = $('bWatch'), br = $('bRun');
+  bw.classList.toggle('on', !!d.watching);
+  $('bWatchT').textContent = d.watching ? '监听中' : '未监听';
+  br.classList.toggle('run', !!d.running);
+  $('bRunT').textContent = d.running ? '欺骗中' : '未运行';
+
+  $('btnWatch').textContent = d.watching ? '■ 停止监听' : '▶ 开始监听';
+  $('btnStart').disabled = !!d.running;
+  $('btnStop').disabled = !d.running;
+
+  // 自动发现按钮
+  const autoOn = !!(d.auto && d.auto.enabled);
+  const btnA = $('btnAuto');
+  if(autoOn){
+    btnA.classList.add('pri');
+    btnA.textContent = '◉ 自动发现中';
+    if(d.auto.rounds !== undefined){
+      $('probeMsg').textContent = '自动发现：第 '+d.auto.rounds+' 轮，命中 '+d.auto.hits+' 次';
+    }
+  }else{
+    btnA.classList.remove('pri');
+    btnA.textContent = '◉ 自动发现';
+  }
+}
+
+function renderStats(d){
+  $('sElapsed').textContent = fmtHms(d.elapsed||0);
+  $('sRx').textContent = d.rx||0;
+  $('sFwd').textContent = d.fwd||0;
+  $('sDns').textContent = d.dns_spoofed||0;
+  $('kTgt').textContent = d.target || '-';
+  $('kTmac').textContent = d.target_mac || '-';
+  $('kBytes').textContent = fmtKb(d.bytes_out||0)+' / '+fmtKb(d.bytes_in||0);
+  $('errBox').textContent = d.err || '';
+
+  // 后端错误去重，避免每秒刷屏
+  const e = d.err || '';
+  if(e && e !== lastErr){ log('后端错误: '+e, 'err'); }
+  lastErr = e;
+
+  drawFlow(d.flow || []);
+}
+
+function drawFlow(arr){
+  const c = $('flow');
+  const ctx = c.getContext('2d');
+  const w = c.width = c.clientWidth;
+  const h = c.height = 64;
+  ctx.clearRect(0,0,w,h);
+  if(!arr.length) return;
+  const mx = Math.max(1, ...arr);
+  ctx.beginPath();
+  ctx.strokeStyle = '#2ea043';
+  ctx.lineWidth = 1.5;
+  arr.forEach((v,i)=>{
+    const x = i/(arr.length-1)*(w-2)+1;
+    const y = h - (v/mx)*(h-10) - 4;
+    if(i===0) ctx.moveTo(x,y); else ctx.lineTo(x,y);
+  });
+  ctx.stroke();
+  ctx.lineTo(w,h); ctx.lineTo(0,h); ctx.closePath();
+  ctx.fillStyle = 'rgba(46,160,67,.12)';
+  ctx.fill();
+}
+
+function renderDevices(d){
+  const devs = d.devices || [];
+  $('devCnt').textContent = devs.length + ' 台';
+
+  // 新设备写日志
+  const gwMac = (d.gateway_mac||'').toLowerCase();
+  devs.forEach(x=>{
+    const key = x.ip+'|'+x.mac;
+    if(!ENTERED.has(key)){
+      ENTERED.add(key);
+      const isGw = x.ip === d.gateway;
+      if(!isGw) log('发现设备 '+x.ip+'  '+x.mac, 'info');
+    }
+  });
+
+  const key = JSON.stringify(devs.map(x=>[x.ip,x.mac,x.hits]));
+  if(key === lastDevKey) return;
+  lastDevKey = key;
+
+  const tb = $('devBody');
+  if(!devs.length){
+    tb.innerHTML = '<tr><td colspan="4" style="text-align:center;color:#4b5563;padding:14px">暂无设备，点「开始监听」</td></tr>';
+    return;
+  }
+  tb.innerHTML = '';
+  devs.forEach(dv=>{
+    const tr = document.createElement('tr');
+    const isGw = dv.ip === d.gateway;
+    const isMe = dv.ip === d.my_ip;
+    const disabled = isGw || isMe;
+    tr.className = 'dev' + (disabled?' dis':'') + (dv.ip===selected?' sel':'');
+
+    const srcClass = {watch:'w', scan:'s', probe:'p', auto:'p', history:'s', manual:'w'}[dv.source] || 'w';
+    let tags = '<span class="tag '+srcClass+'">'+dv.source+'</span>';
+    if(isGw) tags += '<span class="tag gw">网关</span>';
+    if(isMe) tags += '<span class="tag me">本机</span>';
+
+    // 在线状态（根据 idle 秒数）
+    const idle = dv.idle || 0;
+    let stateHtml;
+    if(dv.mac === '?') stateHtml = '<span style="color:#6b7280">未知</span>';
+    else if(idle < 30) stateHtml = '<span style="color:#56d364">● 在线</span>';
+    else if(idle < 300) stateHtml = '<span style="color:#e3b341">' + Math.floor(idle/60) + '分前</span>';
+    else if(idle < 3600) stateHtml = '<span style="color:#8b98ab">' + Math.floor(idle/60) + '分前</span>';
+    else stateHtml = '<span style="color:#6b7280">离线</span>';
+
+    tr.innerHTML = '<td>'+dv.ip+'</td>'
+                 + '<td class="mono">'+dv.mac+'</td>'
+                 + '<td>'+stateHtml+'</td>'
+                 + '<td>'+tags+'</td>';
+
+    if(!disabled){
+      tr.onclick = () => {
+        selected = dv.ip;
+        $('manualIp').value = dv.ip;
+        $('probeMsg').textContent = '已选目标: '+dv.ip;
+        log('已选目标 '+dv.ip, 'ok');
+        lastDevKey = '';
+        renderDevices(d);
+      };
+    }
+    tb.appendChild(tr);
+  });
+}
+
+function renderDns(d){
+  const rules = d.dns_rules || [];
+  $('dnsCnt').textContent = rules.length + ' 条';
+
+  const logArr = d.dns_log || [];
+  $('dnsLogCnt').textContent = logArr.length;
+
+  const box = $('dnsWrap');
+  if(!logArr.length) return;
+
+  let html = '';
+  logArr.slice(0, 26).forEach(x=>{
+    let hit = false;
+    for(const r of rules){
+      try{ if(new RegExp(r.pattern).test(x.q)){ hit = true; break; } }catch(e){}
+    }
+    html += '<div><span class="t">'+x.t+'</span>'
+          + '<span class="q '+(hit?'hit':'pass')+'">'+(hit?'✓ ':'')+x.q+'</span></div>';
+  });
+  box.innerHTML = html;
+}
+
+/* ---------- 轮询 ---------- */
+async function pollOnce(){
+  const d = await call('/api/stats');
+  if(!d || !d.ok) return;
+  try{ renderBadges(d); }catch(e){ log('badge渲染错误: '+e.message,'err'); }
+  try{ renderStats(d); }catch(e){ log('stats渲染错误: '+e.message,'err'); }
+  try{ renderDevices(d); }catch(e){ log('dev渲染错误: '+e.message,'err'); }
+  try{ renderDns(d); }catch(e){ log('dns渲染错误: '+e.message,'err'); }
+}
+
+async function poll(){
+  try{
+    const d = await call('/api/stats');
+    if(!d || !d.ok) return;
+    try{ renderBadges(d); }catch(e){}
+    try{ renderStats(d); }catch(e){}
+    try{ renderDevices(d); }catch(e){}
+    try{ renderDns(d); }catch(e){}
+  }catch(e){}
+}
+
+/* ---------- 启动 ---------- */
+(async function init(){
+  log('正在加载网卡...', 'info');
+  await loadIfaces();
+  await pollOnce();
+  setInterval(poll, 1000);
+})();
+</script>
+</body>
+</html>
+"""
+
+
+@app.route("/v3")
+def page_v3():
+    return render_template_string(PAGE)
+
+
+@app.route("/api/v3/health")
+def api_v3_health():
+    return jsonify({"ok": True, "ts": time.time(),
+                    "iface": S.get("desc"), "my_ip": S.get("myip"),
+                    "watching": S.get("watching"), "running": S.get("running")})
+
+
+if __name__ == "__main__":
+    if not core.is_admin():
+        print("[!] 需要管理员权限：右键 PowerShell -> 以管理员身份运行")
+        sys.exit(1)
+    print("=" * 56)
+    print("  arpZebra v3")
+    print("  浏览器打开: http://127.0.0.1:5005/v3")
+    print("  Ctrl+C 停止")
+    print("=" * 56)
+    app.run(host="127.0.0.1", port=5005, threaded=True, debug=False)

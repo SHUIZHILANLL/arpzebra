@@ -1,0 +1,28 @@
+﻿# Clash / Clash Verge 配置模板（脱敏）
+# 使用时把占位符替换成你自己的值
+
+proxies:
+  - name: "hy2-node"
+    type: hysteria2
+    server: YOUR_SERVER_IP
+    port: 443
+    password: YOUR_PASSWORD
+    obfs: salamander
+    obfs-password: YOUR_OBFS_PASSWORD
+    sni: bing.com
+    skip-cert-verify: true
+    up: "50 Mbps"
+    down: "200 Mbps"
+    alpn:
+      - h3
+
+proxy-groups:
+  - name: "PROXY"
+    type: select
+    proxies:
+      - "hy2-node"
+      - DIRECT
+
+rules:
+  - GEOIP,CN,DIRECT
+  - MATCH,PROXY

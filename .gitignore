@@ -1,0 +1,44 @@
+# 运行时产物
+*.log
+*.tmp
+__pycache__/
+*.pyc
+*.pyo
+.pytest_cache/
+
+# 设备持久化（含真实MAC）
+*.json
+!config/*.json
+
+# 二次启动脚本（一次性，不需要版本控制）
+*.bat
+run500*.py
+restart*.bat
+cleanup.bat
+debug_run.bat
+start_v3.bat
+
+# 含真实配置，绝不提交
+config/clash-tokyo.yaml
+config/dns-win.yaml
+vps-credentials.txt
+*.credentials
+*.key
+*.pem
+*.p12
+
+# 前端检查临时文件
+check.js
+v3check.js
+
+# 编辑器
+.vscode/
+.idea/
+*.swp
+.DS_Store
+Thumbs.db
+
+# 安装包
+*.exe
+*.msi
+npcap-installer.exe
