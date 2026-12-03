@@ -259,8 +259,10 @@ def handle(pkt):
                 if len(stats["pkts"]) < 5000:
                     stats["pkts"].append(("UP", src[:28], dst[:28]))
         elif is_down:
-            # 下行：目的 MAC 就是我们的，直接发给真实目的（按 IPv6 目的地址查 NDP 表）
-            dst_mac = lookup_ndp_mac(dst)
+            # 下行：优先用指定/学习到的目标 MAC，其次查 NDP 表
+            dst_mac = TARGET_MAC or lookup_ndp_mac(dst)
+            if not dst_mac:
+                dst_mac = lookup_mac_by_ipv4()
             if dst_mac:
                 sendp(Ether(src=MY_MAC, dst=dst_mac) / pkt[IPv6],
                       iface=IFACE_NPF, verbose=0)
@@ -268,11 +270,40 @@ def handle(pkt):
                     stats["fwd_down"] += 1
                     if len(stats["pkts"]) < 5000:
                         stats["pkts"].append(("DOWN", src[:28], dst[:28]))
+            else:
+                with lock:
+                    stats["err"] = "下行无目的MAC"
     except Exception:
         pass
 
 
 _ndp_cache = {"t": 0, "map": {}}
+_arp_cache = {"t": 0, "mac": None}
+
+
+def lookup_mac_by_ipv4():
+    """从 IPv4 ARP 表找目标设备的 MAC（用于 IPv6 下行转发）"""
+    now = time.time()
+    if _arp_cache["mac"] and now - _arp_cache["t"] < 10:
+        return _arp_cache["mac"]
+    out = run_ps('Get-NetNeighbor -AddressFamily IPv4 -ErrorAction SilentlyContinue | '
+                 'Where-Object { $_.LinkLayerAddress -ne "00-00-00-00-00-00" -and '
+                 '$_.LinkLayerAddress -notmatch "^FF-" -and '
+                 '$_.IPAddress -like "172.20.*" } | '
+                 'ForEach-Object { "$($_.IPAddress)|$($_.LinkLayerAddress)" }')
+    for line in out.splitlines():
+        if "|" in line:
+            ip, mac = line.split("|", 1)
+            mac = mac.strip().replace("-", ":").lower()
+            if mac in ("ff:ff:ff:ff:ff:ff", "00:00:00:00:00:00"):
+                continue
+            # 排除本机
+            if mac == (MY_MAC or "").lower():
+                continue
+            _arp_cache["mac"] = mac
+            _arp_cache["t"] = now
+            return mac
+    return None
 
 
 def lookup_ndp_mac(ipv6):
