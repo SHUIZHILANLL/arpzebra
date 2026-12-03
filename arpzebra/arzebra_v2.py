@@ -114,6 +114,23 @@ def get_gateway(alias="WLAN"):
 
 
 def resolve_mac(npf, ip, tries=2, timeout=2):
+    """解析 IP 的 MAC：优先查系统 ARP 表（快且可靠），失败再用 scapy"""
+    # ---------- 1. 系统 ARP 表 ----------
+    try:
+        cmd = ('powershell -NoProfile -Command '
+               '"(Get-NetNeighbor -IPAddress %s -ErrorAction SilentlyContinue).'
+               'LinkLayerAddress"' % ip)
+        o = subprocess.check_output(cmd, shell=True, timeout=8)
+        txt = o.decode("gbk", errors="replace").strip()
+        m = re.search(r"(?:[0-9A-Fa-f]{2}[-:]){5}[0-9A-Fa-f]{2}", txt)
+        if m:
+            mac = m.group(0).replace("-", ":").lower()
+            if mac not in ("00:00:00:00:00:00", "ff:ff:ff:ff:ff:ff"):
+                return mac
+    except Exception:
+        pass
+
+    # ---------- 2. scapy 主动探测 ----------
     for _ in range(tries):
         try:
             ans, _u = srp(Ether(dst="ff:ff:ff:ff:ff:ff") / ARP(pdst=ip),
