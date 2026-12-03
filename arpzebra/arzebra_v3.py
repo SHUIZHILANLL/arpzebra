@@ -335,8 +335,9 @@ placeholder="dns:
         </select>
         <input id="srvPort" value="80" style="flex:0 0 62px;text-align:center">
       </div>
-      <div class="btnrow" id="redirectRow" style="display:none">
-        <input id="srvRedirect" placeholder="http://www.baidu.com">
+      <div class="btnrow" id="redirectRow">
+        <input id="srvRedirect" placeholder="302 跳转目标，如 https://dazidazi.com/（仅302模式使用）"
+               style="opacity:.45" title="只在 302 跳转模式下生效">
       </div>
       <div class="btnrow">
         <button id="btnSrvStart" class="pri">▶ 启动服务器</button>
@@ -582,7 +583,12 @@ document.querySelectorAll('[data-tpl]').forEach(btn=>{
 
 /* ---------- 劫持服务器 ---------- */
 $('srvMode').onchange = ()=>{
-  $('redirectRow').style.display = ($('srvMode').value === 'redirect') ? 'flex' : 'none';
+  const isRedirect = ($('srvMode').value === 'redirect');
+  $('srvRedirect').style.opacity = isRedirect ? '1' : '.45';
+  $('srvRedirect').style.borderColor = isRedirect ? 'var(--ok)' : '';
+  if(isRedirect){
+    $('srvRedirect').focus();
+  }
 };
 
 $('btnSrvStart').onclick = () => busy($('btnSrvStart'), '启动中...', async () => {
@@ -597,10 +603,18 @@ $('btnSrvStart').onclick = () => busy($('btnSrvStart'), '启动中...', async ()
   const d = await call('/api/server/start', {mode, port, redirect});
   if(d.ok){
     log(`劫持服务器已启动: ${mode} :${port}`, 'ok');
-    $('srvErr').textContent = '';
+    if(d.warn){
+      log('自动修复: ' + d.warn, 'warn');
+      $('srvErr').textContent = d.warn;
+      $('srvErr').style.color = 'var(--warn)';
+    } else {
+      $('srvErr').textContent = '';
+      $('srvErr').style.color = '';
+    }
   } else {
     log('启动失败: ' + d.error, 'err');
     $('srvErr').textContent = d.error;
+    $('srvErr').style.color = 'var(--err)';
   }
   await pollServer();
 });

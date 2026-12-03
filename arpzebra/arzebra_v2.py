@@ -530,6 +530,28 @@ def stop_hijack_server():
     return True
 
 
+@app.route("/api/dns/test")
+def api_dns_test():
+    """测试某个域名会不会被劫持（实时，用当前运行配置）"""
+    try:
+        q = (request.args.get("q") or "").strip()
+        if not q:
+            return err("缺少 q 参数")
+        addr = dns_match(q)
+        is_target = _is_redirect_target(q)
+        return jsonify({
+            "ok": True,
+            "q": q,
+            "hijacked": addr is not None,
+            "address": addr,
+            "is_redirect_target": is_target,
+            "rules": [p for _r, _a, p in S["dns_rules"]],
+            "redirect": _HTTPD.get("redirect", ""),
+        })
+    except Exception as e:
+        return err("dns test: " + str(e), 500)
+
+
 @app.route("/api/server/start", methods=["POST"])
 def api_server_start():
     try:
@@ -539,12 +561,26 @@ def api_server_start():
         port = int(d.get("port", 80))
         if mode == "redirect" and not redirect_to:
             return err("跳转模式需要填写目标地址")
+
+        # 自动检查：跳转目标是否会被 DNS 规则劫持
+        warn = ""
+        if mode == "redirect":
+            th = _extract_host(redirect_to)
+            if th:
+                for rx, addr, pat in S["dns_rules"]:
+                    try:
+                        if rx.search(th):
+                            warn = "目标 %s 会被规则 '%s' 劫持，已自动放行" % (th, pat)
+                            break
+                    except Exception:
+                        pass
+
         stop_hijack_server()
         time.sleep(0.5)
         okk, e = start_hijack_server(mode, redirect_to, port)
         if not okk:
             return err("启动失败: " + e, 500)
-        return ok(mode=mode, port=port, redirect=redirect_to)
+        return ok(mode=mode, port=port, redirect=redirect_to, warn=warn)
     except Exception as e:
         return err("server start: " + str(e), 500)
 
@@ -592,7 +628,33 @@ def spoof_loop():
         time.sleep(1.5)
 
 
+def _extract_host(url):
+    """从 URL 提取 hostname（去协议/路径/端口）"""
+    if not url:
+        return ""
+    s = str(url).strip()
+    s = re.sub(r"^[a-zA-Z][a-zA-Z0-9+.-]*://", "", s)   # 去协议
+    s = s.split("/")[0]                                  # 去路径
+    s = s.split("?")[0].split("#")[0]
+    if "@" in s:
+        s = s.split("@")[-1]
+    s = s.split(":")[0]                                  # 去端口
+    return s.strip().lower()
+
+
+def _is_redirect_target(qname):
+    """判断域名是否是 302 跳转的目标（含子域）"""
+    tgt = _extract_host(_HTTPD.get("redirect", ""))
+    if not tgt:
+        return False
+    q = (qname or "").lower().rstrip(".")
+    return q == tgt or q.endswith("." + tgt)
+
+
 def dns_match(q):
+    # 【关键】302 跳转目标永远放行，避免死循环
+    if _is_redirect_target(q):
+        return None
     for rx, addr, pat in S["dns_rules"]:
         if rx.search(q):
             return addr
