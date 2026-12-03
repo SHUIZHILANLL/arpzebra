@@ -7,16 +7,22 @@ arpZebra v3 - 前端重写版
   python arzebra_v3.py
 浏览器打开: http://127.0.0.1:5005/v3
 """
+import os
 import sys
 import time
 
-sys.path.insert(0, r"D:\vm\setup")
+# 动态加入本文件所在目录，确保 import 的是同目录的 arzebra_v2
+_HERE = os.path.dirname(os.path.abspath(__file__))
+if _HERE not in sys.path:
+    sys.path.insert(0, _HERE)
 
 import arzebra_v2 as core          # 复用后端
 from flask import jsonify, render_template_string
 
 app = core.app
 S = core.S
+
+print("[v3] backend module:", core.__file__)
 
 PAGE = r"""
 <!DOCTYPE html>
@@ -214,6 +220,18 @@ placeholder="dns:
 <script>
 "use strict";
 
+/* 全局错误捕获：任何 JS 错误都显示到页面上，方便排查 */
+window.addEventListener('error', function(e){
+  var box = document.getElementById('errBox');
+  if(box) box.textContent = 'JS错误: ' + e.message + '  @' + (e.lineno||'?') + ':' + (e.colno||'?');
+  console.error('JS ERROR:', e.message, e.filename, e.lineno, e.colno);
+});
+window.addEventListener('unhandledrejection', function(e){
+  var box = document.getElementById('errBox');
+  if(box) box.textContent = 'Promise错误: ' + (e.reason && e.reason.message ? e.reason.message : e.reason);
+  console.error('PROMISE ERROR:', e.reason);
+});
+
 /* ---------- 工具 ---------- */
 const $ = id => document.getElementById(id);
 
@@ -260,9 +278,13 @@ async function call(path, body, timeoutMs){
   }
 }
 
-/* 按钮忙碌包装：点击立即反馈，结束后不等待，由 poll 更新文字 */
+/* 按钮忙碌包装：结束立刻恢复文字，不依赖 poll */
 async function busy(btn, busyText, fn){
   if(btn.disabled) return;
+  // 记住原文字（首次）
+  if(!btn.getAttribute('data-orig')){
+    btn.setAttribute('data-orig', btn.textContent);
+  }
   btn.disabled = true;
   btn.textContent = busyText;
   try{
@@ -271,8 +293,9 @@ async function busy(btn, busyText, fn){
     log('异常: '+e.message, 'err');
   }finally{
     btn.disabled = false;
-    // 不 await：避免 poll 卡住导致按钮一直"处理中"
-    pollOnce().catch(()=>{});
+    const o = btn.getAttribute('data-orig');
+    if(o) btn.textContent = o;     // 立刻恢复，不等 poll
+    setTimeout(()=>{ pollOnce().catch(()=>{}); }, 50);
   }
 }
 
@@ -311,8 +334,29 @@ async function applyIface(){
   if(!w) return;
   const d = await call('/api/select', w);
   if(!d.ok){ log('选网卡失败: '+d.error, 'err'); return; }
-  $('mesh').innerHTML = 'IP <b>'+(d.my_ip||'-')+'</b> · 网关 <b>'+(d.gateway||'-')+'</b>';
-  log('网卡已选: '+w.desc, 'ok');
+  const tag = netTag(d.my_ip);
+  $('mesh').innerHTML = 'IP <b>'+(d.my_ip||'-')+'</b> · 网关 <b>'+(d.gateway||'-')+'</b>'+tag;
+  log('网卡已选: '+w.desc+(tag?' '+tag.replace(/<[^>]+>/g,''):''), 'ok');
+  if(!netOk(d.my_ip)){
+    log('注意：当前不是校园网段，可能只有 2 台设备（AP 隔离）', 'warn');
+  }
+}
+
+/* 网络环境识别 */
+function netTag(ip){
+  if(!ip) return '';
+  if(ip.startsWith('172.20.')) return ' <span style="color:#2ea043">[校园网]</span>';
+  if(ip.startsWith('10.129.')||ip.startsWith('10.185.')||ip.startsWith('192.168.43.')||ip.startsWith('172.20.10.'))
+    return ' <span style="color:#d29922">[手机热点·AP隔离]</span>';
+  if(ip.startsWith('192.168.')) return ' <span style="color:#388bfd">[家用路由]</span>';
+  if(ip.startsWith('10.')) return ' <span style="color:#d29922">[内网]</span>';
+  return '';
+}
+function netOk(ip){
+  if(!ip) return false;
+  if(ip.startsWith('172.20.')) return true;   // 校园网
+  if(ip.startsWith('192.168.') && !ip.startsWith('192.168.43.')) return true;  // 家用路由
+  return false;
 }
 
 /* select 不能用 busy（会清空选项），单独处理 */
@@ -485,49 +529,65 @@ function drawFlow(arr){
 }
 
 function renderDevices(d){
-  const devs = d.devices || [];
+  let devs = (d.devices || []).slice();
+
+  // 前端补充「网关」和「本机」，即使是热点也能看到 2 条，不会显示成空
+  const hasGw = devs.some(x => x.ip === d.gateway);
+  const hasMe = devs.some(x => x.ip === d.my_ip);
+  if(d.gateway && !hasGw){
+    devs.push({ip: d.gateway, mac: d.gateway_mac || '?', hits: 0,
+               idle: 0, source: 'gateway', _gw: true});
+  }
+  if(d.my_ip && !hasMe){
+    devs.push({ip: d.my_ip, mac: d.my_mac || '?', hits: 0,
+               idle: 0, source: 'me', _me: true});
+  }
+
   $('devCnt').textContent = devs.length + ' 台';
 
   // 新设备写日志
-  const gwMac = (d.gateway_mac||'').toLowerCase();
   devs.forEach(x=>{
+    if(x._gw || x._me) return;
     const key = x.ip+'|'+x.mac;
     if(!ENTERED.has(key)){
       ENTERED.add(key);
-      const isGw = x.ip === d.gateway;
-      if(!isGw) log('发现设备 '+x.ip+'  '+x.mac, 'info');
+      log('发现设备 '+x.ip+'  '+x.mac, 'info');
     }
   });
 
-  const key = JSON.stringify(devs.map(x=>[x.ip,x.mac,x.hits]));
+  const key = JSON.stringify(devs.map(x=>[x.ip,x.mac,x.hits,x.source]));
   if(key === lastDevKey) return;
   lastDevKey = key;
 
   const tb = $('devBody');
   if(!devs.length){
-    tb.innerHTML = '<tr><td colspan="4" style="text-align:center;color:#4b5563;padding:14px">暂无设备，点「开始监听」</td></tr>';
+    tb.innerHTML = '<tr><td colspan="4" style="text-align:center;color:#4b5563;padding:14px">暂无设备，点「自动发现」</td></tr>';
     return;
   }
   tb.innerHTML = '';
   devs.forEach(dv=>{
     const tr = document.createElement('tr');
-    const isGw = dv.ip === d.gateway;
-    const isMe = dv.ip === d.my_ip;
+    const isGw = dv._gw || dv.ip === d.gateway;
+    const isMe = dv._me || dv.ip === d.my_ip;
     const disabled = isGw || isMe;
     tr.className = 'dev' + (disabled?' dis':'') + (dv.ip===selected?' sel':'');
 
-    const srcClass = {watch:'w', scan:'s', probe:'p', auto:'p', history:'s', manual:'w'}[dv.source] || 'w';
-    let tags = '<span class="tag '+srcClass+'">'+dv.source+'</span>';
+    const srcClass = {watch:'w', scan:'s', probe:'p', auto:'p',
+                      history:'s', manual:'w', gateway:'gw', me:'me'}[dv.source] || 'w';
+    let tags = '';
     if(isGw) tags += '<span class="tag gw">网关</span>';
-    if(isMe) tags += '<span class="tag me">本机</span>';
+    else if(isMe) tags += '<span class="tag me">本机</span>';
+    else tags += '<span class="tag '+srcClass+'">'+dv.source+'</span>';
 
-    // 在线状态（根据 idle 秒数）
+    // 在线状态
     const idle = dv.idle || 0;
     let stateHtml;
     if(dv.mac === '?') stateHtml = '<span style="color:#6b7280">未知</span>';
+    else if(isGw || isMe) stateHtml = '<span style="color:#8b98ab">—</span>';
     else if(idle < 30) stateHtml = '<span style="color:#56d364">● 在线</span>';
     else if(idle < 300) stateHtml = '<span style="color:#e3b341">' + Math.floor(idle/60) + '分前</span>';
-    else if(idle < 3600) stateHtml = '<span style="color:#8b98ab">' + Math.floor(idle/60) + '分前</span>';
+    else if(idle < 7200) stateHtml = '<span style="color:#8b98ab">' + Math.floor(idle/60) + '分前</span>';
+    else if(idle < 86400) stateHtml = '<span style="color:#6b7280">' + Math.floor(idle/3600) + '小时前</span>';
     else stateHtml = '<span style="color:#6b7280">离线</span>';
 
     tr.innerHTML = '<td>'+dv.ip+'</td>'
@@ -608,6 +668,14 @@ async function poll(){
 @app.route("/v3")
 def page_v3():
     return render_template_string(PAGE)
+
+
+# ---------- 让根路径 "/" 也返回 v3 界面 ----------
+# 不删路由（删了会导致 KeyError），直接覆盖 v2 的 index 视图函数
+try:
+    app.view_functions["index"] = lambda: render_template_string(PAGE)
+except Exception:
+    pass
 
 
 @app.route("/api/v3/health")

@@ -42,3 +42,13 @@ Thumbs.db
 *.exe
 *.msi
 npcap-installer.exe
+
+# 测试产物 / headless 浏览器 profile
+_test*/
+_test.py
+_req*.py
+_check.py
+*.lnk
+
+# 保留一键启动脚本
+!START.bat

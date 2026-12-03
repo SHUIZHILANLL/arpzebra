@@ -737,6 +737,7 @@ def api_stats():
                 })
             devs.sort(key=lambda x: (-x["hits"], x["ip"]))
             return jsonify({
+                "ok": True,
                 "running": S["running"], "watching": S["watching"],
                 "target": S["target"], "target_mac": S["target_mac"],
                 "gateway": S["gateway"], "gateway_mac": S["gw_mac"],
