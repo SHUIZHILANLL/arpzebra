@@ -388,10 +388,6 @@ def _load_index_html():
     return b"<h1>DNS Hijacked</h1>"
 
 
-class _HijackHandler:
-    """会被替换成真正的 BaseHTTPRequestHandler 子类"""
-
-
 def _build_handler():
     from http.server import BaseHTTPRequestHandler
     import urllib.request
@@ -490,22 +486,36 @@ def start_hijack_server(mode="fake", redirect_to="", port=80):
     from http.server import ThreadingHTTPServer
     if _HTTPD["running"]:
         return False, "已在运行"
-    try:
-        h = _build_handler()
-        srv = ThreadingHTTPServer(("0.0.0.0", int(port)), h)
-        _HTTPD["server"] = srv
-        _HTTPD["mode"] = mode
-        _HTTPD["redirect"] = redirect_to
-        _HTTPD["port"] = int(port)
-        _HTTPD["running"] = True
-        _HTTPD["error"] = ""
-        t = threading.Thread(target=srv.serve_forever, daemon=True)
-        t.start()
-        _HTTPD["thread"] = t
-        return True, ""
-    except Exception as e:
-        _HTTPD["error"] = str(e)[:100]
-        return False, str(e)[:100]
+
+    last_err = ""
+    # 端口可能处于 TIME_WAIT，重试 3 次
+    for attempt in range(3):
+        try:
+            h = _build_handler()
+            srv = ThreadingHTTPServer(("0.0.0.0", int(port)), h)
+            srv.daemon_threads = True
+            _HTTPD["server"] = srv
+            _HTTPD["mode"] = mode
+            _HTTPD["redirect"] = redirect_to
+            _HTTPD["port"] = int(port)
+            _HTTPD["running"] = True
+            _HTTPD["error"] = ""
+            t = threading.Thread(target=srv.serve_forever, daemon=True)
+            t.start()
+            _HTTPD["thread"] = t
+            return True, ""
+        except OSError as e:
+            last_err = str(e)[:100]
+            if "10048" in last_err or "Address already in use" in last_err or "仅允许" in last_err:
+                time.sleep(1.5)
+                continue
+            break
+        except Exception as e:
+            last_err = str(e)[:100]
+            break
+
+    _HTTPD["error"] = last_err
+    return False, last_err
 
 
 def stop_hijack_server():
