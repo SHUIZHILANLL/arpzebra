@@ -52,3 +52,6 @@ _check.py
 
 # 保留一键启动脚本
 !START.bat
+
+_hotspot.ps1
+_m.py
