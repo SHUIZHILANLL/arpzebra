@@ -130,6 +130,50 @@ canvas{width:100%;height:64px;display:block;margin:4px 0 8px;background:#0d131c;
 .logline.warn{color:#e3b341}
 .logline.info{color:#8b98ab}
 .errbar{color:var(--err);font-size:11px;margin-top:6px;min-height:16px}
+
+/* 步骤指引 */
+.guide{display:flex;align-items:center;gap:6px;padding:9px 14px;
+  background:#0d131c;border:1px solid var(--bd);border-radius:8px;
+  margin-bottom:10px;font-size:12px;flex-wrap:wrap}
+.guide .st{color:#4b5563;transition:.2s;white-space:nowrap}
+.guide .st.on{color:var(--ok);font-weight:600}
+.guide .st.done{color:#56d364}
+.guide .st.on::before{content:"▸ "}
+.guide .arw{color:#2d3748}
+.guide .hint{margin-left:auto;color:var(--dim);font-size:11px}
+
+/* 卡片说明 */
+.card h3 .desc{color:#4b5563;font-size:10px;font-weight:normal;
+  letter-spacing:0;text-transform:none;margin-left:8px}
+.card h3 .qm{cursor:help;color:var(--info);font-size:11px;
+  margin-left:6px;opacity:.7}
+.card h3 .qm:hover{opacity:1}
+
+/* 内联提示 */
+.note{font-size:11px;color:var(--dim);line-height:1.6;
+  margin-top:6px;padding:6px 8px;background:#0d131c;
+  border-left:2px solid var(--bd);border-radius:0 4px 4px 0}
+.note b{color:var(--fg);font-weight:500}
+.note code{color:#79c0ff;font-family:Consolas,monospace;font-size:10.5px}
+
+/* 教程折叠 */
+.tut{background:var(--panel);border:1px solid var(--bd);
+  border-radius:8px;margin-bottom:10px}
+.tut summary{padding:10px 12px;cursor:pointer;font-size:11px;
+  color:var(--info);letter-spacing:1px;text-transform:uppercase;
+  list-style:none;user-select:none}
+.tut summary::-webkit-details-marker{display:none}
+.tut summary::before{content:"▸ "}
+.tut[open] summary::before{content:"▾ "}
+.tut[open] summary{border-bottom:1px solid var(--bd)}
+.tut .tb{padding:12px;font-size:12px;line-height:1.8;color:var(--dim)}
+.tut .tb h4{color:var(--fg);font-size:12px;margin:10px 0 4px}
+.tut .tb h4:first-child{margin-top:0}
+.tut .tb code{color:#79c0ff;background:#0a0e14;padding:1px 5px;
+  border-radius:3px;font-family:Consolas,monospace;font-size:11px}
+.tut .tb .warnx{color:var(--warn)}
+.tut .tb .okx{color:var(--ok)}
+
 </style>
 </head>
 <body>
@@ -142,11 +186,73 @@ canvas{width:100%;height:64px;display:block;margin:4px 0 8px;background:#0d131c;
   <span class="badge" id="bRun"><span class="dot"></span><span id="bRunT">未运行</span></span>
 </div>
 
+<!-- 步骤指引 -->
+<div class="guide" id="guide">
+  <span class="st on" data-g="1">1 选网卡</span>
+  <span class="arw">›</span>
+  <span class="st" data-g="2">2 找设备</span>
+  <span class="arw">›</span>
+  <span class="st" data-g="3">3 点目标</span>
+  <span class="arw">›</span>
+  <span class="st" data-g="4">4 开始欺骗</span>
+  <span class="hint" id="guideHint">从顶部选一个有 172.20.x 地址的网卡</span>
+</div>
+
+<!-- 教程 -->
+<details class="tut">
+  <summary>使用教程 / 常见问题</summary>
+  <div class="tb">
+    <h4>标准流程</h4>
+    <div>
+      ① 顶部网卡下拉选 <code>Realtek 8852CE (172.20.x)</code>，右上出现 <code>[校园网]</code> 才算对<br>
+      ② 点 <code>开始监听</code> 或 <code>自动发现</code><br>
+      ③ 设备列表出现手机后，<b>点那一行</b>（变蓝）<br>
+      ④ 点 <code>▶ 开始欺骗</code>，手机刷视频，右侧数字开始涨
+    </div>
+
+    <h4>四种玩法</h4>
+    <div>
+      <span class="okx">只看流量</span>：什么都不用配，直接开始。能看到手机访问的所有域名。<br>
+      <span class="okx">断掉某个 App</span>：DNS 规则填 <code>match: "bilibili"</code> → 点应用。手机 B 站打不开。<br>
+      <span class="okx">换成我的页面</span>：DNS 规则填 <code>match: ".*"</code> + 启动「假页面」服务器。所有 HTTP 网站变成你的页面。<br>
+      <span class="okx">全跳转</span>：DNS 只劫持测试域名（如 <code>neverssl</code>）+ 服务器选「302 跳转」填目标地址。
+    </div>
+
+    <h4>DNS 规则怎么写</h4>
+    <div>
+      <code>dns:</code><br>
+      <code>&nbsp;&nbsp;- match: "bilibili"</code><br>
+      <code>&nbsp;&nbsp;&nbsp;&nbsp;address: 172.20.149.52</code><br><br>
+      · <code>match</code> 是<b>子串匹配</b>，写 <code>bilibili</code> 就匹配所有含这词的域名<br>
+      · <code>address</code> 写 IP；也可写域名（自动解析成 IP）<br>
+      · 精确匹配要写 <code>^app\.bilibili\.com$</code>（单反斜杠！双反斜杠会匹配失败）
+    </div>
+
+    <h4>常见问题</h4>
+    <div>
+      <span class="warnx">设备列表空</span> → 手机要连同一个 WiFi，且在产生流量<br>
+      <span class="warnx">探测超时</span> → 手机 IP 可能变了，重新扫描<br>
+      <span class="warnx">有包但 DNS 伪造 0</span> → 规则没点「应用」，或手机用 DoH 加密 DNS<br>
+      <span class="warnx">手机断网恢复不了</span> → 点「停止」→ 清空 DNS 规则 → 应用<br>
+      <span class="warnx">全劫持 + 302 跳转 = 死循环</span> → 目标域名也被劫持，只能跳转到没被劫持的域名
+    </div>
+
+    <h4>限制</h4>
+    <div>
+      · 只影响 <b>IPv4</b>，IPv6 走 NDP，本工具不管<br>
+      · <b>HTTPS 站点劫持不到内容</b>（证书校验），只能断掉或报错<br>
+      · 手机必须是「校园网客户端」，如果是「热点 AP」则无法欺骗<br>
+      · 不同 AP 之间广播隔离，跨 AP 看不到设备
+    </div>
+  </div>
+</details>
+
 <div class="wrap">
   <!-- 左 -->
   <div>
     <div class="card">
       <h3>设备发现 <span class="cnt" id="devCnt">0 台</span></h3>
+      <div class="note"><b>自动发现</b>=每15秒轮询已登记IP · <b>监听</b>=被动抓ARP广播 · <b>扫描</b>=主动扫/24（网关会代答干扰）</div>
       <div class="btnrow">
         <button id="btnAuto">◉ 自动发现</button>
         <button id="btnWatch">▶ 开始监听</button>
@@ -180,6 +286,7 @@ canvas{width:100%;height:64px;display:block;margin:4px 0 8px;background:#0d131c;
   <div>
     <div class="card">
       <h3>欺骗状态</h3>
+      <div class="note">开始后目标的 IPv4 流量会经过本机。数字上涨说明生效；<b>DNS伪造</b>为0说明规则没应用或手机用了加密DNS</div>
       <div class="stats">
         <div class="stat"><div class="v" id="sElapsed">00:00:00</div><div class="l">运行时间</div></div>
         <div class="stat"><div class="v" id="sRx">0</div><div class="l">捕获包</div></div>
@@ -199,6 +306,7 @@ canvas{width:100%;height:64px;display:block;margin:4px 0 8px;background:#0d131c;
 
     <div class="card">
       <h3>DNS 规则 <span class="cnt" id="dnsCnt">0 条</span></h3>
+      <div class="note"><b>match</b> 用子串（<code>bilibili</code>）最简单 · <b>address</b> 可写 IP 或域名 · 改完必须点「应用规则」</div>
       <div class="btnrow" style="flex-wrap:wrap">
         <button data-tpl="bili" style="flex:1 1 22%">B站</button>
         <button data-tpl="weixin" style="flex:1 1 22%">微信</button>
@@ -218,6 +326,7 @@ placeholder="dns:
 
     <div class="card">
       <h3>劫持服务器 <span class="cnt" id="srvBadge">未启动</span></h3>
+      <div class="note"><b>假页面</b>=返回 index.html · <b>302跳转</b>=跳到指定地址 · <b>反向代理</b>=转发真实内容（仅HTTP）</div>
       <div class="btnrow">
         <select id="srvMode" style="flex:2">
           <option value="fake">假页面（index.html）</option>
@@ -594,6 +703,37 @@ function renderBadges(d){
     btnA.classList.remove('pri');
     btnA.textContent = '◉ 自动发现';
   }
+
+  // 步骤指引
+  updateGuide(d);
+}
+
+/* 步骤指引高亮 */
+const GUIDE_HINTS = [
+  '从顶部下拉选一个有 172.20.x 地址的网卡',
+  '点「开始监听」或「自动发现」来找设备',
+  '在设备列表里点一下目标那一行（会变蓝）',
+  '点「▶ 开始欺骗」，然后让目标刷视频'
+];
+function updateGuide(d){
+  const steps = document.querySelectorAll('#guide .st');
+  if(!steps.length) return;
+  const done = [
+    !!((d.my_ip||'').length),
+    !!((d.devices||[]).length),
+    !!selected,
+    !!d.running
+  ];
+  let cur = 0;
+  for(let i=0;i<done.length;i++){ if(!done[i]){ cur = i; break; } if(i===done.length-1) cur = 3; }
+  steps.forEach((el, i)=>{
+    el.classList.remove('on','done');
+    if(i === cur && !done[i]) el.classList.add('on');
+    else if(done[i]) el.classList.add('done');
+    else if(i === cur) el.classList.add('on');
+  });
+  const h = $('guideHint');
+  if(h) h.textContent = GUIDE_HINTS[cur] || '';
 }
 
 function renderStats(d){
