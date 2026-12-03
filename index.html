@@ -1,0 +1,63 @@
+<!DOCTYPE html>
+<html lang="zh">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>DNS 劫持演示</title>
+<style>
+  *{margin:0;padding:0;box-sizing:border-box}
+  body{
+    background:#0a0e14;color:#22c55e;
+    font:16px/1.7 "Consolas","Menlo",monospace;
+    min-height:100vh;display:flex;align-items:center;justify-content:center;
+    padding:24px;
+  }
+  .box{max-width:560px;width:100%}
+  h1{font-size:26px;margin-bottom:8px;letter-spacing:1px}
+  .sub{color:#7a8699;font-size:13px;margin-bottom:24px}
+  .card{
+    background:#121821;border:1px solid #253044;border-radius:8px;
+    padding:18px;margin-bottom:14px;
+  }
+  .row{display:flex;justify-content:space-between;padding:6px 0;font-size:14px}
+  .k{color:#7a8699}
+  .v{color:#d8dee9}
+  .ok{color:#22c55e}
+  .warn{color:#d29922}
+  .big{font-size:15px;text-align:center;padding:14px;
+       background:#0d131c;border:1px dashed #253044;border-radius:6px}
+</style>
+</head>
+<body>
+<div class="box">
+  <h1>DNS 劫持成功</h1>
+  <div class="sub">你访问的域名已被重定向到攻击者主机</div>
+
+  <div class="card">
+    <div class="row"><span class="k">原始请求</span><span class="v" id="host">-</span></div>
+    <div class="row"><span class="k">实际连接</span><span class="v" id="addr">-</span></div>
+    <div class="row"><span class="k">请求路径</span><span class="v" id="path">-</span></div>
+    <div class="row"><span class="k">劫持状态</span><span class="ok">已生效</span></div>
+  </div>
+
+  <div class="card">
+    <div class="big">
+      这台设备的所有 DNS 查询<br>
+      正在经过攻击者的电脑
+    </div>
+  </div>
+
+  <div class="card">
+    <div class="row"><span class="k">能被劫持</span><span class="v">HTTP 站点</span></div>
+    <div class="row"><span class="k">不能劫持</span><span class="v warn">HTTPS 站点（证书保护）</span></div>
+    <div class="row"><span class="k">不能劫持</span><span class="v warn">DoH / DoT 加密 DNS</span></div>
+  </div>
+</div>
+
+<script>
+document.getElementById('host').textContent = location.host || '-';
+document.getElementById('path').textContent = location.pathname || '/';
+document.getElementById('addr').textContent = '172.20.149.52:80';
+</script>
+</body>
+</html>

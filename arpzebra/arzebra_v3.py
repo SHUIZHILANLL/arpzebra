@@ -199,14 +199,45 @@ canvas{width:100%;height:64px;display:block;margin:4px 0 8px;background:#0d131c;
 
     <div class="card">
       <h3>DNS 规则 <span class="cnt" id="dnsCnt">0 条</span></h3>
+      <div class="btnrow" style="flex-wrap:wrap">
+        <button data-tpl="bili" style="flex:1 1 22%">B站</button>
+        <button data-tpl="weixin" style="flex:1 1 22%">微信</button>
+        <button data-tpl="all" style="flex:1 1 22%">全部</button>
+        <button data-tpl="clear" style="flex:1 1 22%">清空</button>
+      </div>
       <textarea id="dnsText" rows="5" style="width:100%;font-size:11.5px"
 placeholder="dns:
-  - match: &quot;.*bilibili\.com&quot;
+  - match: &quot;bilibili&quot;
     address: 172.20.149.52"></textarea>
       <div class="btnrow" style="margin-top:8px;margin-bottom:0">
         <button id="btnDns">应用规则</button>
         <span class="mono" style="flex:1;text-align:right;align-self:center">
-          匹配的域名返回伪造 IP</span>
+          用子串匹配最简单</span>
+      </div>
+    </div>
+
+    <div class="card">
+      <h3>劫持服务器 <span class="cnt" id="srvBadge">未启动</span></h3>
+      <div class="btnrow">
+        <select id="srvMode" style="flex:2">
+          <option value="fake">假页面（index.html）</option>
+          <option value="redirect">302 跳转</option>
+          <option value="proxy">反向代理（仅HTTP）</option>
+        </select>
+        <input id="srvPort" value="80" style="flex:0 0 62px;text-align:center">
+      </div>
+      <div class="btnrow" id="redirectRow" style="display:none">
+        <input id="srvRedirect" placeholder="http://www.baidu.com">
+      </div>
+      <div class="btnrow">
+        <button id="btnSrvStart" class="pri">▶ 启动服务器</button>
+        <button id="btnSrvStop" class="dan">■ 停止</button>
+      </div>
+      <div class="errbar" id="srvErr"></div>
+      <div id="srvLog" style="max-height:150px;overflow-y:auto;font-size:11px;
+           background:#0a0e14;border:1px solid var(--bd);border-radius:5px;
+           padding:6px;margin-top:8px">
+        <div style="color:#4b5563">等待请求...</div>
       </div>
     </div>
 
@@ -421,6 +452,83 @@ $('btnProbe').onclick = () => busy($('btnProbe'), '...', async () => {
   $('probeMsg').textContent = `✓ ${d.ip}  ${d.mac}  已设为目标`;
   await pollOnce();
 });
+
+/* ---------- DNS 规则模板 ---------- */
+const DNS_TPL = {
+  bili: 'dns:\n  - match: "bilibili"\n    address: HOSTIP\n  - match: "bilivideo"\n    address: HOSTIP\n  - match: "hdslb"\n    address: HOSTIP',
+  weixin: 'dns:\n  - match: "weixin"\n    address: HOSTIP\n  - match: "wechat"\n    address: HOSTIP\n  - match: "qq.com"\n    address: HOSTIP',
+  all: 'dns:\n  - match: ".*"\n    address: HOSTIP',
+  clear: ''
+};
+
+document.querySelectorAll('[data-tpl]').forEach(btn=>{
+  btn.onclick = ()=>{
+    const k = btn.getAttribute('data-tpl');
+    const ip = ($('mesh').textContent.match(/(\d+\.\d+\.\d+\.\d+)/) || [])[1] || '172.20.149.52';
+    const txt = (DNS_TPL[k] || '').replace(/HOSTIP/g, ip);
+    $('dnsText').value = txt;
+    log('已填入模板: ' + k + '（IP=' + ip + '）', 'info');
+  };
+});
+
+/* ---------- 劫持服务器 ---------- */
+$('srvMode').onchange = ()=>{
+  $('redirectRow').style.display = ($('srvMode').value === 'redirect') ? 'flex' : 'none';
+};
+
+$('btnSrvStart').onclick = () => busy($('btnSrvStart'), '启动中...', async () => {
+  const mode = $('srvMode').value;
+  const port = parseInt($('srvPort').value, 10) || 80;
+  const redirect = $('srvRedirect').value.trim();
+  if(mode === 'redirect' && !redirect){
+    log('跳转模式必须填写目标地址', 'warn');
+    $('srvErr').textContent = '请填写跳转目标';
+    return;
+  }
+  const d = await call('/api/server/start', {mode, port, redirect});
+  if(d.ok){
+    log(`劫持服务器已启动: ${mode} :${port}`, 'ok');
+    $('srvErr').textContent = '';
+  } else {
+    log('启动失败: ' + d.error, 'err');
+    $('srvErr').textContent = d.error;
+  }
+  await pollServer();
+});
+
+$('btnSrvStop').onclick = () => busy($('btnSrvStop'), '停止中...', async () => {
+  const d = await call('/api/server/stop', {});
+  if(d.ok) log('劫持服务器已停止', 'ok');
+  await pollServer();
+});
+
+async function pollServer(){
+  const d = await call('/api/server/status');
+  if(!d || !d.ok) return;
+  const badge = $('srvBadge');
+  if(d.running){
+    badge.innerHTML = '<span style="color:#2ea043">● 运行中 :' + d.port + ' [' + d.mode + ']</span>';
+  } else {
+    badge.innerHTML = '<span style="color:#6b7280">未启动</span>';
+  }
+  if(d.error) $('srvErr').textContent = d.error;
+
+  const box = $('srvLog');
+  if(d.log && d.log.length){
+    box.innerHTML = d.log.map(x=>{
+      const host = (x.host || '-').replace(/</g,'&lt;').slice(0, 34);
+      const path = (x.path || '/').replace(/</g,'&lt;').slice(0, 30);
+      return '<div style="border-bottom:1px solid #131a24;padding:2px 0">'
+           + '<span style="color:#4b5563">' + x.t + '</span> '
+           + '<span style="color:#79c0ff">' + x.m + '</span> '
+           + '<span style="color:#d8dee9">' + x.client + '</span> '
+           + '<span style="color:#56d364">' + host + '</span>'
+           + '<span style="color:#8b98ab">' + path + '</span></div>';
+    }).join('');
+  } else if(d.running){
+    box.innerHTML = '<div style="color:#4b5563">运行中，等待请求...</div>';
+  }
+}
 
 /* ---------- DNS 规则 ---------- */
 $('btnDns').onclick = () => busy($('btnDns'), '应用中...', async () => {
@@ -650,6 +758,7 @@ async function poll(){
     try{ renderDevices(d); }catch(e){}
     try{ renderDns(d); }catch(e){}
   }catch(e){}
+  try{ await pollServer(); }catch(e){}
 }
 
 /* ---------- 启动 ---------- */
