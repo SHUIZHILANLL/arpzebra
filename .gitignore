@@ -55,3 +55,11 @@ _check.py
 
 _hotspot.ps1
 _m.py
+
+# 调试临时脚本（下划线开头）
+_*.py
+_*.log
+_*.err
+redir.*
+fake.log
+serve.bat
