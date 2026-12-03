@@ -297,8 +297,15 @@ canvas{width:100%;height:64px;display:block;margin:4px 0 8px;background:#0d131c;
       <div class="kv"><span class="k">目标 IP</span><span class="v" id="kTgt">-</span></div>
       <div class="kv"><span class="k">目标 MAC</span><span class="v mono" id="kTmac">-</span></div>
       <div class="kv"><span class="k">流量 出/入</span><span class="v" id="kBytes">-</span></div>
+      <div class="kv" id="v6row" style="display:none">
+        <span class="k">IPv6 上行/下行</span><span class="v" id="k6">-</span></div>
       <div class="btnrow" style="margin-top:10px;margin-bottom:0">
-        <button class="pri" id="btnStart">▶ 开始欺骗</button>
+        <select id="protoMode" style="flex:0 0 130px">
+          <option value="v4">IPv4 (ARP)</option>
+          <option value="v6">IPv6 (NDP)</option>
+          <option value="both">双栈</option>
+        </select>
+        <button class="pri" id="btnStart" style="flex:1">▶ 开始欺骗</button>
         <button class="dan" id="btnStop">■ 停止</button>
       </div>
       <div class="errbar" id="errBox"></div>
@@ -662,22 +669,46 @@ $('btnDns').onclick = () => busy($('btnDns'), '应用中...', async () => {
 
 /* ---------- 开始/停止 ---------- */
 $('btnStart').onclick = () => busy($('btnStart'), '启动中...', async () => {
-  if(!selected){ log('请先从设备列表选择一个目标', 'warn'); alert('请先选择目标设备'); return; }
-  const d = await call('/api/start', {target: selected});
-  if(!d.ok){
-    log('启动失败: '+d.error, 'err');
-    $('errBox').textContent = d.error;
+  if(!selected && $('protoMode').value !== 'v6'){
+    log('请先从设备列表选择一个目标', 'warn');
+    alert('请先选择目标设备');
     return;
   }
-  log('ARP 欺骗已启动，目标 '+d.target+' ('+d.target_mac+')', 'ok');
-  $('errBox').textContent = '';
+  const proto = $('protoMode').value;
+  let okAll = true;
+
+  // IPv4
+  if(proto === 'v4' || proto === 'both'){
+    const d = await call('/api/start', {target: selected});
+    if(!d.ok){
+      log('IPv4 启动失败: ' + d.error, proto === 'both' ? 'warn' : 'err');
+      if(proto === 'v4') okAll = false;
+    } else {
+      log(`IPv4 已启动 目标 ${d.target}`, 'ok');
+    }
+  }
+
+  // IPv6
+  if(proto === 'v6' || proto === 'both'){
+    const d6 = await call('/api/v6/start', {}, 20000);
+    if(!d6.ok){
+      log('IPv6 启动失败: ' + d6.error, proto === 'both' ? 'warn' : 'err');
+      if(proto === 'v6') okAll = false;
+    } else {
+      log(`IPv6 已启动  网关LL=${d6.gw_ll || '?'}`, 'ok');
+      if(d6.gw_mac) log('网关 MAC 获取成功: ' + d6.gw_mac, 'ok');
+    }
+  }
+
+  if(okAll){ $('errBox').textContent = ''; }
   await pollOnce();
 });
 
 $('btnStop').onclick = () => busy($('btnStop'), '停止中...', async () => {
-  const d = await call('/api/stop', {});
-  if(d.ok) log('已停止，ARP 表已恢复', 'ok');
-  else log('停止失败: '+d.error, 'err');
+  await call('/api/stop', {}, 20000);
+  await call('/api/v6/stop', {}, 15000);
+  log('已全部停止，ARP/NDP 已恢复', 'ok');
+  $('errBox').textContent = '';
   await pollOnce();
 });
 
@@ -913,6 +944,32 @@ async function poll(){
     try{ renderDns(d); }catch(e){}
   }catch(e){}
   try{ await pollServer(); }catch(e){}
+  try{ await pollV6(); }catch(e){}
+}
+
+/* IPv6 状态轮询 */
+async function pollV6(){
+  const v = await call('/api/v6/status');
+  if(!v || !v.ok) return;
+  const row = $('v6row');
+  const badge6 = $('bWatch');
+  if(v.running){
+    if(row){
+      row.style.display = 'flex';
+      $('k6').textContent = v.up + ' / ' + v.down +
+                            '  (转发 ' + v.fwd_up + '/' + v.fwd_down + ')';
+    }
+    // 显示 IPv6 状态徽章（复用监听徽章位置）
+    $('bWatchT').textContent = 'IPv6 运行中';
+    $('bWatch').classList.add('on');
+    $('statusBox').classList.add('show');
+    $('btnStop').disabled = false;
+    $('btnStart').disabled = true;
+    if(v.elapsed) $('vElapsed').textContent = fmtHms(v.elapsed);
+    if(v.err) $('errBox').textContent = 'IPv6: ' + v.err;
+  } else {
+    if(row) row.style.display = 'none';
+  }
 }
 
 /* ---------- 启动 ---------- */
