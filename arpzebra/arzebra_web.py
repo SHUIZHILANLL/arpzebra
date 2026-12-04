@@ -488,14 +488,14 @@ canvas{width:100%;height:60px;display:block}
     <div class="panel">
       <h2>目标（推荐手动输入）</h2>
       <div style="display:flex;gap:6px;margin-bottom:8px">
-        <input id="manualIp" placeholder="172.20.152.35" style="flex:1;background:#0d1117;color:#e6edf3;border:1px solid #30363d;border-radius:4px;padding:6px 8px;font:inherit;font-size:13px">
+        <input id="manualIp" placeholder="192.168.1.100" style="flex:1;background:#0d1117;color:#e6edf3;border:1px solid #30363d;border-radius:4px;padding:6px 8px;font:inherit;font-size:13px">
         <button id="probeBtn">探测</button>
       </div>
       <div id="probeResult" style="font-size:12px;margin-bottom:10px;color:#8b949e">输入手机/电脑的 IP，点探测</div>
 
       <h2 style="margin-top:12px">扫描（自动过滤网关代答）</h2>
       <div style="display:flex;gap:6px;margin-bottom:8px">
-        <input id="scanSeg" placeholder="172.20.152.0/24" style="flex:1;background:#0d1117;color:#e6edf3;border:1px solid #30363d;border-radius:4px;padding:6px 8px;font:inherit;font-size:13px">
+        <input id="scanSeg" placeholder="192.168.1.0/24" style="flex:1;background:#0d1117;color:#e6edf3;border:1px solid #30363d;border-radius:4px;padding:6px 8px;font:inherit;font-size:13px">
         <button id="scanBtn">扫描</button>
       </div>
       <div id="scanInfo" style="font-size:11px;color:#8b949e;margin-bottom:6px">留空 = 扫自己所在 /24</div>

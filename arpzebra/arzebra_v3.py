@@ -3,12 +3,21 @@
 arpZebra v3 - 前端重写版
 复用 arzebra_v2 的全部后端 API，只提供新的、健壮的界面
 
-用法（管理员 PowerShell）:
-  python arzebra_v3.py
-浏览器打开: http://127.0.0.1:5005/v3
+用法:
+  双击 START.bat（推荐：自动提权、清理残留、开浏览器）
+  或管理员 PowerShell:
+    python arzebra_v3.py
+    浏览器打开: http://127.0.0.1:5005/v3
+
+选项:
+  --open-browser  服务就绪后自动开浏览器（START.bat 用）
+  --no-browser    不开浏览器
+  --port N        换端口（默认 5005）
 """
 import os
+import signal
 import sys
+import threading
 import time
 
 # 动态加入本文件所在目录，确保 import 的是同目录的 arzebra_v2
@@ -222,7 +231,7 @@ canvas{width:100%;height:64px;display:block;margin:4px 0 8px;background:#0d131c;
     <div>
       <code>dns:</code><br>
       <code>&nbsp;&nbsp;- match: "bilibili"</code><br>
-      <code>&nbsp;&nbsp;&nbsp;&nbsp;address: 172.20.149.52</code><br><br>
+      <code>&nbsp;&nbsp;&nbsp;&nbsp;address: 192.168.1.100</code><br><br>
       · <code>match</code> 是<b>子串匹配</b>，写 <code>bilibili</code> 就匹配所有含这词的域名<br>
       · <code>address</code> 写 IP；也可写域名（自动解析成 IP）<br>
       · 精确匹配要写 <code>^app\.bilibili\.com$</code>（单反斜杠！双反斜杠会匹配失败）
@@ -239,7 +248,7 @@ canvas{width:100%;height:64px;display:block;margin:4px 0 8px;background:#0d131c;
 
     <h4>限制</h4>
     <div>
-      · 只影响 <b>IPv4</b>，IPv6 走 NDP，本工具不管<br>
+      · IPv4 走 ARP；IPv6 要选「IPv6/双栈」模式（NDP：RA+NA+双向转发+DNS），AP 有 RA Guard 时无效<br>
       · <b>HTTPS 站点劫持不到内容</b>（证书校验），只能断掉或报错<br>
       · 手机必须是「校园网客户端」，如果是「热点 AP」则无法欺骗<br>
       · 不同 AP 之间广播隔离，跨 AP 看不到设备
@@ -323,7 +332,7 @@ canvas{width:100%;height:64px;display:block;margin:4px 0 8px;background:#0d131c;
       <textarea id="dnsText" rows="5" style="width:100%;font-size:11.5px"
 placeholder="dns:
   - match: &quot;bilibili&quot;
-    address: 172.20.149.52"></textarea>
+    address: 192.168.1.100"></textarea>
       <div class="btnrow" style="margin-top:8px;margin-bottom:0">
         <button id="btnDns">应用规则</button>
         <span class="mono" style="flex:1;text-align:right;align-self:center">
@@ -581,7 +590,7 @@ const DNS_TPL = {
 document.querySelectorAll('[data-tpl]').forEach(btn=>{
   btn.onclick = ()=>{
     const k = btn.getAttribute('data-tpl');
-    const ip = ($('mesh').textContent.match(/(\d+\.\d+\.\d+\.\d+)/) || [])[1] || '172.20.149.52';
+    const ip = ($('mesh').textContent.match(/(\d+\.\d+\.\d+\.\d+)/) || [])[1] || '192.168.1.100';
     const txt = (DNS_TPL[k] || '').replace(/HOSTIP/g, ip);
     $('dnsText').value = txt;
     log('已填入模板: ' + k + '（IP=' + ip + '）', 'info');
@@ -690,7 +699,7 @@ $('btnStart').onclick = () => busy($('btnStart'), '启动中...', async () => {
 
   // IPv6
   if(proto === 'v6' || proto === 'both'){
-    const d6 = await call('/api/v6/start', {}, 20000);
+    const d6 = await call('/api/v6/start', {target: selected || null}, 20000);
     if(!d6.ok){
       log('IPv6 启动失败: ' + d6.error, proto === 'both' ? 'warn' : 'err');
       if(proto === 'v6') okAll = false;
@@ -952,20 +961,19 @@ async function pollV6(){
   const v = await call('/api/v6/status');
   if(!v || !v.ok) return;
   const row = $('v6row');
-  const badge6 = $('bWatch');
   if(v.running){
     if(row){
       row.style.display = 'flex';
       $('k6').textContent = v.up + ' / ' + v.down +
-                            '  (转发 ' + v.fwd_up + '/' + v.fwd_down + ')';
+        '  (转发 ' + v.fwd_up + '/' + v.fwd_down +
+        '，网关NA ' + (v.na_gw||0) +
+        (v.target ? '，目标 ' + v.target : '') + ')';
     }
     // 显示 IPv6 状态徽章（复用监听徽章位置）
     $('bWatchT').textContent = 'IPv6 运行中';
     $('bWatch').classList.add('on');
-    $('statusBox').classList.add('show');
     $('btnStop').disabled = false;
     $('btnStart').disabled = true;
-    if(v.elapsed) $('vElapsed').textContent = fmtHms(v.elapsed);
     if(v.err) $('errBox').textContent = 'IPv6: ' + v.err;
   } else {
     if(row) row.style.display = 'none';
@@ -1005,13 +1013,125 @@ def api_v3_health():
                     "watching": S.get("watching"), "running": S.get("running")})
 
 
-if __name__ == "__main__":
+# ---------- 启动 / 退出 ----------
+
+PORT = 5005          # 固定端口：START.bat 靠它识别「已在运行」
+
+
+def _open_when_ready(port, timeout=30):
+    """服务就绪后自动开浏览器（固定延时不可靠：启动慢时会开到空白页）"""
+    import json
+    import urllib.request
+    import webbrowser
+    health = "http://127.0.0.1:%d/api/v3/health" % port
+    deadline = time.time() + timeout
+    while time.time() < deadline:
+        try:
+            with urllib.request.urlopen(health, timeout=1) as r:
+                if json.loads(r.read()).get("ok"):
+                    break
+        except Exception:
+            time.sleep(0.3)
+    else:
+        return
+    webbrowser.open("http://127.0.0.1:%d/v3" % port)
+
+
+def _restore_all(fast=False):
+    """退出前把目标网络恢复原状：IPv4 ARP 表 + 撤销 IPv6 假路由。
+    返回退出前是否有正在进行的会话"""
+    was_active = bool(S.get("running") or core._V6.get("running"))
+    S["running"] = False
+    S["_stop_watch"] = True
+    if not fast:
+        time.sleep(0.2)       # 让欺骗循环把当前这一轮发完
+    core.restore_arp(fast=fast)
+    if core._V6.get("running"):
+        core._v6_stop(fast=fast)
+    return was_active
+
+
+def _install_close_guard():
+    """控制台窗口被直接关掉（点 X）时也走一遍快速恢复。
+    Python 默认不处理这个事件，进程被直接结束，目标的 ARP 表就停在被欺骗的状态"""
+    try:
+        import ctypes
+        handler_t = ctypes.WINFUNCTYPE(ctypes.c_int, ctypes.c_uint)
+
+        def on_ctrl(ev):
+            # 2=关闭窗口 5=注销 6=关机：系统只给约 5 秒，走无等待的快速恢复
+            if ev in (2, 5, 6):
+                _restore_all(fast=True)
+            return False        # 交回系统默认处理（正常结束进程）
+
+        # 必须一直持有回调对象的引用，否则会被回收
+        globals()["_CLOSE_GUARD"] = handler_t(on_ctrl)
+        ctypes.windll.kernel32.SetConsoleCtrlHandler(globals()["_CLOSE_GUARD"], True)
+    except Exception:
+        pass
+
+
+def _port_bindable(port):
+    """先探一下端口能不能绑。Werkzeug 绑不上时只打一句系统错误就 exit(1)，
+    异常不会抛到调用方，所以明确提示要在这里给"""
+    import socket
+    s = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+    try:
+        s.bind(("127.0.0.1", port))
+        return True
+    except OSError:
+        return False
+    finally:
+        s.close()
+
+
+def main(argv=None):
+    """服务器生命周期：权限检查 → 就绪后开浏览器 → Ctrl+C / 关窗口时恢复 ARP/NDP"""
+    argv = list(sys.argv[1:] if argv is None else argv)
+    port = PORT
+    if "--port" in argv:
+        try:
+            port = int(argv[argv.index("--port") + 1])
+        except (IndexError, ValueError):
+            print("[X] --port 后面要跟一个数字")
+            return 2
     if not core.is_admin():
-        print("[!] 需要管理员权限：右键 PowerShell -> 以管理员身份运行")
-        sys.exit(1)
+        print("[!] 需要管理员权限：直接双击 START.bat，或右键 PowerShell -> 以管理员身份运行")
+        return 1
+    if not _port_bindable(port):
+        print("[X] 端口 %d 起不来（被别的程序占用，或被系统保留）。" % port)
+        print("    查看占用者：netstat -ano | findstr :%d" % port)
+        return 1
+
     print("=" * 56)
     print("  arpZebra v3")
-    print("  浏览器打开: http://127.0.0.1:5005/v3")
-    print("  Ctrl+C 停止")
+    print("  浏览器打开: http://127.0.0.1:%d/v3" % port)
+    print("  Ctrl+C 停止（自动恢复 ARP/NDP；直接关窗口也会恢复）")
     print("=" * 56)
-    app.run(host="127.0.0.1", port=5005, threaded=True, debug=False)
+
+    _install_close_guard()
+    # Ctrl+Break 默认不恢复直接退出；让它走和 Ctrl+C 一样的路径
+    # （signal 只能在主线程用；被嵌到别的线程里跑时跳过即可）
+    if hasattr(signal, "SIGBREAK"):
+        def _on_break(signum, frame):
+            raise KeyboardInterrupt
+        try:
+            signal.signal(signal.SIGBREAK, _on_break)
+        except ValueError:
+            pass
+
+    if "--open-browser" in argv and "--no-browser" not in argv:
+        threading.Thread(target=_open_when_ready, args=(port,), daemon=True).start()
+
+    try:
+        app.run(host="127.0.0.1", port=port, threaded=True, debug=False)
+    except KeyboardInterrupt:
+        pass
+    finally:
+        if _restore_all():
+            print("\n[+] 已恢复目标的 ARP/NDP")
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

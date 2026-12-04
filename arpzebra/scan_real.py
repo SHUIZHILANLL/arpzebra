@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """
 扫描并过滤网关代答，只显示真实设备
-用法: python scan_real.py 172.20.152.0/24 [更多网段]
+用法: python scan_real.py <网段> [更多网段]    例: python scan_real.py 192.168.1.0/24
 """
 import sys
 import time

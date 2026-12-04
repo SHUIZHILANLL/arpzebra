@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """扫描指定网段的 ARP 设备
-用法: python scan_seg.py 172.20.192.0/24 [更多网段...]
+用法: python scan_seg.py <网段> [更多网段...]    例: python scan_seg.py 192.168.1.0/24
 """
 import sys
 from scapy.all import ARP, Ether, srp

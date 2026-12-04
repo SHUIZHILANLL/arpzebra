@@ -11,7 +11,7 @@ IPv6 NDP 欺骗 v2（调优版）
 
 用法（管理员）:
   python ndp_spoof.py 60
-  python ndp_spoof.py 60 --prefix 2408:822e:1272:9597::
+  python ndp_spoof.py 60 --prefix 2001:db8:1:2::
   python ndp_spoof.py 60 --with-prefix
 """
 import os

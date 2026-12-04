@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """
 独立测试：ARP 欺骗 20 秒，实时打印统计
-用法（管理员）: python test_spoof.py 172.20.152.35
+用法（管理员）: python test_spoof.py <目标IP> [秒数]    例: python test_spoof.py 192.168.1.100 20
 """
 import sys
 import threading

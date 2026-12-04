@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """
 验证 ARP 响应来源：对指定 IP 发 ARP 请求，抓所有 ARP 回复
-用法: python arp_probe.py 172.20.152.35
+用法: python arp_probe.py <目标IP>    例: python arp_probe.py 192.168.1.100
 """
 import sys
 import threading
