@@ -12,9 +12,9 @@ arpZebra - ARP + DNS 欺骗工具（带实时界面）
 DNS 配置 (YAML):
   dns:
     - match: ".*\\.baidu\\.com"
-      address: 172.20.192.250
+      address: 192.168.1.10
     - match: ".*"
-      address: 172.20.192.250
+      address: 192.168.1.10
 
 说明:
   - 只在授权环境使用

@@ -51,7 +51,7 @@ def resolve_gw_mac(npf, gw):
 
 
 def main():
-    segs = sys.argv[1:] or ["172.20.149.0/24"]
+    segs = sys.argv[1:] or ["192.168.1.0/24"]
     npf, desc, mymac, myip = pick_wlan()
     gw = gateway()
     gwmac = resolve_gw_mac(npf, gw) if gw else None

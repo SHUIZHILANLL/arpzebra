@@ -276,8 +276,8 @@ arpzebra/
 │   ├── ra_kill.py         # IPv6 降级
 │   └── ...
 ├── config/
-│   ├── clash-tokyo.example.yaml   # 代理配置模板（脱敏）
-│   └── dns-win.yaml               # DNS 规则示例
+│   └── clash-tokyo.example.yaml   # 代理配置模板（脱敏）
+│                                  # dns-win.yaml 为本地生成，已在 .gitignore 中排除
 ├── docs/
 │   ├── 实验记录.md        # 排查过程
 │   └── 技术总结.md        # 项目现状、已知问题、待办

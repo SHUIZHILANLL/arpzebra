@@ -499,20 +499,36 @@ async function applyIface(){
   }
 }
 
-/* 网络环境识别 */
+/* 网络环境识别
+   CAMPUS_PREFIX 是"校园网"的网段前缀，默认 172.20.（私有地址段 172.16.0.0/12 的常见用法）
+   换网络时改这一行即可
+   HOTSPOT_PREFIXES 是各厂商手机热点的默认网段（公开知识，不是环境特有）：
+     10.129./10.185.  Android 常见
+     192.168.43.      Android 标准
+     172.20.10.       iPhone 标准
+*/
+var CAMPUS_PREFIX = '172.20.';
+var HOTSPOT_PREFIXES = ['10.129.', '10.185.', '192.168.43.', '172.20.10.'];
+
+function isHotspot(ip){
+  for(var i=0;i<HOTSPOT_PREFIXES.length;i++){
+    if(ip.startsWith(HOTSPOT_PREFIXES[i])) return true;
+  }
+  return false;
+}
 function netTag(ip){
   if(!ip) return '';
-  if(ip.startsWith('172.20.')) return ' <span style="color:#2ea043">[校园网]</span>';
-  if(ip.startsWith('10.129.')||ip.startsWith('10.185.')||ip.startsWith('192.168.43.')||ip.startsWith('172.20.10.'))
-    return ' <span style="color:#d29922">[手机热点·AP隔离]</span>';
+  if(isHotspot(ip)) return ' <span style="color:#d29922">[手机热点·AP隔离]</span>';
+  if(ip.startsWith(CAMPUS_PREFIX)) return ' <span style="color:#2ea043">[校园网]</span>';
   if(ip.startsWith('192.168.')) return ' <span style="color:#388bfd">[家用路由]</span>';
   if(ip.startsWith('10.')) return ' <span style="color:#d29922">[内网]</span>';
   return '';
 }
 function netOk(ip){
   if(!ip) return false;
-  if(ip.startsWith('172.20.')) return true;   // 校园网
-  if(ip.startsWith('192.168.') && !ip.startsWith('192.168.43.')) return true;  // 家用路由
+  if(isHotspot(ip)) return false;                              // 热点：AP 隔离，做不了
+  if(ip.startsWith(CAMPUS_PREFIX)) return true;                // 校园网
+  if(ip.startsWith('192.168.')) return true;                   // 家用路由
   return false;
 }
 

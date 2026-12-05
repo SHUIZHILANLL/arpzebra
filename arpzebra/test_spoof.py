@@ -10,7 +10,7 @@ import time
 from scapy.all import ARP, Ether, IP, DNS, srp, sendp, sniff
 from scapy.arch.windows import get_windows_if_list
 
-TARGET = sys.argv[1] if len(sys.argv) > 1 else "172.20.152.35"
+TARGET = sys.argv[1] if len(sys.argv) > 1 else "192.168.1.100"
 DURATION = int(sys.argv[2]) if len(sys.argv) > 2 else 20
 
 

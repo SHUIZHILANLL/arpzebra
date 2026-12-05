@@ -18,7 +18,7 @@ def pick_wlan():
 
 
 def main():
-    segs = sys.argv[1:] or ["172.20.192.0/24"]
+    segs = sys.argv[1:] or ["192.168.1.0/24"]
     npf, desc, myip = pick_wlan()
     if not npf:
         print("[!] 找不到 WLAN")

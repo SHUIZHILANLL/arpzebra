@@ -3,13 +3,46 @@
 扫描并过滤网关代答，只显示真实设备
 用法: python scan_real.py <网段> [更多网段]    例: python scan_real.py 192.168.1.0/24
 """
+import re
+import subprocess
 import sys
 import time
 
 from scapy.all import ARP, Ether, srp
 from scapy.arch.windows import get_windows_if_list
 
-GATEWAYS = {"f8:53:29:7e:f4:7f", "ce:5e:bb:0c:b7:c6"}
+# 网关 MAC 集合，运行时从系统读取后填充（不硬编码）
+GATEWAYS = set()
+
+
+def _ps(cmd, timeout=10):
+    try:
+        o = subprocess.check_output(cmd, shell=True, timeout=timeout,
+                                    stderr=subprocess.DEVNULL)
+        for enc in ("utf-8", "gbk", "latin-1"):
+            try:
+                return o.decode(enc).strip()
+            except Exception:
+                continue
+    except Exception:
+        pass
+    return ""
+
+
+def get_gw_mac():
+    """从系统读网关 MAC"""
+    gw_ip = _ps('powershell -NoProfile -Command '
+                '"(Get-NetRoute -DestinationPrefix \'0.0.0.0/0\' '
+                '-ErrorAction SilentlyContinue | Sort-Object RouteMetric | '
+                'Select-Object -First 1).NextHop"')
+    gw_ip = gw_ip.splitlines()[0].strip() if gw_ip else ""
+    if not gw_ip or not re.match(r"^\d+\.\d+\.\d+\.\d+$", gw_ip):
+        return ""
+    out = _ps('powershell -NoProfile -Command '
+              '"(Get-NetNeighbor -AddressFamily IPv4 -IPAddress \'%s\' '
+              '-ErrorAction SilentlyContinue).LinkLayerAddress"' % gw_ip)
+    m = re.search(r"(?:[0-9A-Fa-f]{2}[-:]){5}[0-9A-Fa-f]{2}", out)
+    return m.group(0).replace("-", ":").lower() if m else ""
 
 
 def pick_wlan():
@@ -23,11 +56,17 @@ def pick_wlan():
 
 
 def main():
-    segs = sys.argv[1:] or ["172.20.152.0/24"]
+    segs = sys.argv[1:] or ["192.168.1.0/24"]
     npf, desc, mymac, myip = pick_wlan()
     print(f"网卡: {desc}  ({myip})")
     print(f"本机 MAC: {mymac}")
-    print(f"网关 MAC: f8:53:29:7e:f4:7f")
+
+    gw_mac = get_gw_mac()
+    if gw_mac:
+        GATEWAYS.add(gw_mac)
+        print(f"网关 MAC: {gw_mac}（来自系统，将被过滤）")
+    else:
+        print("网关 MAC: 未解析（无法过滤网关代答）")
     print()
 
     real = []

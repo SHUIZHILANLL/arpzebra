@@ -3,6 +3,8 @@
 实时 ARP 监听 - 显示每一个 ARP 包
 用法: python arp_live.py [秒数]
 """
+import re
+import subprocess
 import sys
 import time
 from collections import OrderedDict
@@ -11,7 +13,39 @@ from scapy.all import ARP, Ether, sniff
 from scapy.arch.windows import get_windows_if_list
 
 DUR = int(sys.argv[1]) if len(sys.argv) > 1 else 60
-GATEWAY_MAC = "f8:53:29:7e:f4:7f"
+
+
+def _ps(cmd, timeout=10):
+    try:
+        o = subprocess.check_output(cmd, shell=True, timeout=timeout,
+                                    stderr=subprocess.DEVNULL)
+        for enc in ("utf-8", "gbk", "latin-1"):
+            try:
+                return o.decode(enc).strip()
+            except Exception:
+                continue
+    except Exception:
+        pass
+    return ""
+
+
+def get_gw_mac():
+    """从系统读网关 MAC（不硬编码）"""
+    gw_ip = _ps('powershell -NoProfile -Command '
+                '"(Get-NetRoute -DestinationPrefix \'0.0.0.0/0\' '
+                '-ErrorAction SilentlyContinue | Sort-Object RouteMetric | '
+                'Select-Object -First 1).NextHop"')
+    gw_ip = gw_ip.splitlines()[0].strip() if gw_ip else ""
+    if not gw_ip or not re.match(r"^\d+\.\d+\.\d+\.\d+$", gw_ip):
+        return ""
+    out = _ps('powershell -NoProfile -Command '
+              '"(Get-NetNeighbor -AddressFamily IPv4 -IPAddress \'%s\' '
+              '-ErrorAction SilentlyContinue).LinkLayerAddress"' % gw_ip)
+    m = re.search(r"(?:[0-9A-Fa-f]{2}[-:]){5}[0-9A-Fa-f]{2}", out)
+    return m.group(0).replace("-", ":").lower() if m else ""
+
+
+GATEWAY_MAC = get_gw_mac()
 
 
 def pick_wlan():

@@ -312,7 +312,8 @@ def api_probe():
     if not mac:
         return jsonify({"error": f"{ip} 无 ARP 响应（可能离线）"}), 404
     return jsonify({"ip": ip, "mac": mac, "vendor": vendor(mac),
-                    "is_gateway": mac.lower() == "f8:53:29:7e:f4:7f"})
+                    "is_gateway": bool(S.get("gateway_mac")) and
+                                  mac.lower() == (S["gateway_mac"] or "").lower()})
 
 
 @app.route("/api/dns", methods=["POST"])

@@ -142,7 +142,7 @@ def ra_loop():
 
             pkt = Ether(src=MY_MAC, dst=eth_dst) / \
                   IPv6(src=MY_LL, dst=ip_dst, hlim=255) / \
-                  ICMPv6ND_RA(chlim=64, routerlifetime=1800, prf=0, M=0, O=0) / \
+                  ICMPv6ND_RA(chlim=64, routerlifetime=1800, prf=1, M=0, O=0) / \
                   ICMPv6NDOptSrcLLAddr(lladdr=MY_MAC)
             if USE_PREFIX and PREFIX:
                 try:
