@@ -4,15 +4,18 @@ arpZebra v3 - 前端重写版
 复用 arzebra_v2 的全部后端 API，只提供新的、健壮的界面
 
 用法:
-  双击 START.bat（推荐：自动提权、清理残留、开浏览器）
-  或管理员 PowerShell:
+  Windows   双击 START.bat（推荐：自动提权、清理残留、开浏览器）
+  Linux     ./start.sh（推荐：自动 sudo、清理残留、开浏览器；需要图形界面）
+  两个系统都可以直接运行（需要管理员 / root）:
     python arzebra_v3.py
     浏览器打开: http://127.0.0.1:5005/v3
 
 选项:
-  --open-browser  服务就绪后自动开浏览器（START.bat 用）
+  --open-browser  服务就绪后自动开浏览器（启动器用）
   --no-browser    不开浏览器
   --port N        换端口（默认 5005）
+
+退出：Ctrl+C、kill（SIGTERM）、直接关终端，都会先恢复目标的 ARP/NDP
 """
 import os
 import signal
@@ -26,6 +29,7 @@ if _HERE not in sys.path:
     sys.path.insert(0, _HERE)
 
 import arzebra_v2 as core          # 复用后端
+import plat
 from flask import jsonify, render_template_string
 
 app = core.app
@@ -204,7 +208,7 @@ canvas{width:100%;height:64px;display:block;margin:4px 0 8px;background:#0d131c;
   <span class="st" data-g="3">3 点目标</span>
   <span class="arw">›</span>
   <span class="st" data-g="4">4 开始欺骗</span>
-  <span class="hint" id="guideHint">从顶部选一个有 172.20.x 地址的网卡</span>
+  <span class="hint" id="guideHint">从顶部选一个有局域网地址的网卡</span>
 </div>
 
 <!-- 教程 -->
@@ -213,7 +217,7 @@ canvas{width:100%;height:64px;display:block;margin:4px 0 8px;background:#0d131c;
   <div class="tb">
     <h4>标准流程</h4>
     <div>
-      ① 顶部网卡下拉选 <code>Realtek 8852CE (172.20.x)</code>，右上出现 <code>[校园网]</code> 才算对<br>
+      ① 顶部网卡下拉选正在上网的那张（默认已选好），右上角会出现网络类型标记<br>
       ② 点 <code>开始监听</code> 或 <code>自动发现</code><br>
       ③ 设备列表出现手机后，<b>点那一行</b>（变蓝）<br>
       ④ 点 <code>▶ 开始欺骗</code>，手机刷视频，右侧数字开始涨
@@ -478,7 +482,9 @@ async function loadIfaces(){
   });
   if(!ifaces.length){ log('没有可用网卡', 'err'); return; }
 
-  let idx = ifaces.findIndex(x => (x.ip||'').startsWith('172.20.'));
+  // 自动选网卡：默认路由那张 → 无线网卡 → 第一张
+  let idx = ifaces.findIndex(x => x.default);
+  if(idx < 0) idx = ifaces.findIndex(x => (x.ip||'').startsWith(CAMPUS_PREFIX));
   if(idx < 0) idx = ifaces.findIndex(x => /Realtek|WiFi|Wireless/i.test(x.desc||''));
   if(idx < 0) idx = 0;
   sel.value = idx;
@@ -780,7 +786,7 @@ function renderBadges(d){
 
 /* 步骤指引高亮 */
 const GUIDE_HINTS = [
-  '从顶部下拉选一个有 172.20.x 地址的网卡',
+  '从顶部下拉选一个有局域网地址的网卡',
   '点「开始监听」或「自动发现」来找设备',
   '在设备列表里点一下目标那一行（会变蓝）',
   '点「▶ 开始欺骗」，然后让目标刷视频'
@@ -1031,14 +1037,13 @@ def api_v3_health():
 
 # ---------- 启动 / 退出 ----------
 
-PORT = 5005          # 固定端口：START.bat 靠它识别「已在运行」
+PORT = 5005          # 固定端口：启动器靠它识别「已在运行」
 
 
 def _open_when_ready(port, timeout=30):
     """服务就绪后自动开浏览器（固定延时不可靠：启动慢时会开到空白页）"""
     import json
     import urllib.request
-    import webbrowser
     health = "http://127.0.0.1:%d/api/v3/health" % port
     deadline = time.time() + timeout
     while time.time() < deadline:
@@ -1050,26 +1055,47 @@ def _open_when_ready(port, timeout=30):
             time.sleep(0.3)
     else:
         return
-    webbrowser.open("http://127.0.0.1:%d/v3" % port)
+    try:
+        plat.open_browser("http://127.0.0.1:%d/v3" % port)
+    except Exception:
+        pass       # 没有图形界面 / 没有浏览器：不耽误服务本身
+
+
+_BUSY = {"restore": False}
+
+
+def _say(text):
+    """打印退出信息。终端已经没了（关窗口之后）时 print 会抛错，不能让它打断后面的清理"""
+    try:
+        print(text)
+    except Exception:
+        pass
 
 
 def _restore_all(fast=False):
-    """退出前把目标网络恢复原状：IPv4 ARP 表 + 撤销 IPv6 假路由。
+    """退出前把目标网络恢复原状：IPv4 ARP 表 + 撤销 IPv6 假路由 + 内核转发开关。
     返回退出前是否有正在进行的会话"""
     was_active = bool(S.get("running") or core._V6.get("running"))
-    S["running"] = False
-    S["_stop_watch"] = True
-    if not fast:
-        time.sleep(0.2)       # 让欺骗循环把当前这一轮发完
-    core.restore_arp(fast=fast)
-    if core._V6.get("running"):
-        core._v6_stop(fast=fast)
+    _BUSY["restore"] = True
+    try:
+        S["running"] = False
+        S["_stop_watch"] = True
+        if not fast:
+            time.sleep(0.2)       # 让欺骗循环把当前这一轮发完
+        core.restore_arp(fast=fast)
+        if core._V6.get("running"):
+            core._v6_stop(fast=fast)
+        core.kernel_fwd_off()
+    finally:
+        _BUSY["restore"] = False
     return was_active
 
 
 def _install_close_guard():
     """控制台窗口被直接关掉（点 X）时也走一遍快速恢复。
     Python 默认不处理这个事件，进程被直接结束，目标的 ARP 表就停在被欺骗的状态"""
+    if plat.NAME != "win":
+        return
     try:
         import ctypes
         handler_t = ctypes.WINFUNCTYPE(ctypes.c_int, ctypes.c_uint)
@@ -1085,6 +1111,26 @@ def _install_close_guard():
         ctypes.windll.kernel32.SetConsoleCtrlHandler(globals()["_CLOSE_GUARD"], True)
     except Exception:
         pass
+
+
+def _install_linux_signals():
+    """Linux：kill、关终端时也要恢复。
+    SIGTERM / SIGQUIT（Ctrl+\\）走和 Ctrl+C 一样的路径；
+    SIGHUP（关终端）之后终端已经没了，先做快速恢复再直接退出"""
+    def _on_term(signum, frame):
+        if not _BUSY["restore"]:       # 正在恢复时又来一个信号，不要打断
+            raise KeyboardInterrupt
+
+    def _on_hup(signum, frame):
+        _restore_all(fast=True)
+        os._exit(0)
+
+    for sg, fn in ((signal.SIGTERM, _on_term), (signal.SIGQUIT, _on_term),
+                   (signal.SIGHUP, _on_hup)):
+        try:
+            signal.signal(sg, fn)
+        except (ValueError, OSError, AttributeError):
+            pass
 
 
 def _port_bindable(port):
@@ -1112,17 +1158,18 @@ def main(argv=None):
             print("[X] --port 后面要跟一个数字")
             return 2
     if not core.is_admin():
-        print("[!] 需要管理员权限：直接双击 START.bat，或右键 PowerShell -> 以管理员身份运行")
+        print("[!] 需要%s：%s" % ("root 权限" if plat.NAME == "linux" else "管理员权限",
+                                 plat.admin_hint()))
         return 1
     if not _port_bindable(port):
-        print("[X] 端口 %d 起不来（被别的程序占用，或被系统保留）。" % port)
-        print("    查看占用者：netstat -ano | findstr :%d" % port)
+        print("[X] 端口 %d 起不来（被别的程序占用，或没有权限）。" % port)
+        print("    查看占用者：%s" % plat.port_hint(port))
         return 1
 
     print("=" * 56)
     print("  arpZebra v3")
     print("  浏览器打开: http://127.0.0.1:%d/v3" % port)
-    print("  Ctrl+C 停止（自动恢复 ARP/NDP；直接关窗口也会恢复）")
+    print("  Ctrl+C 停止（自动恢复 ARP/NDP；直接关终端或 kill 也会恢复）")
     print("=" * 56)
 
     _install_close_guard()
@@ -1135,6 +1182,8 @@ def main(argv=None):
             signal.signal(signal.SIGBREAK, _on_break)
         except ValueError:
             pass
+    if plat.NAME == "linux":
+        _install_linux_signals()
 
     if "--open-browser" in argv and "--no-browser" not in argv:
         threading.Thread(target=_open_when_ready, args=(port,), daemon=True).start()
@@ -1144,8 +1193,11 @@ def main(argv=None):
     except KeyboardInterrupt:
         pass
     finally:
-        if _restore_all():
-            print("\n[+] 已恢复目标的 ARP/NDP")
+        try:
+            if _restore_all():
+                _say("\n[+] 已恢复目标的 ARP/NDP")
+        except Exception as e:
+            _say("\n[X] 恢复目标网络时出错：%s" % e)
     return 0
 
 

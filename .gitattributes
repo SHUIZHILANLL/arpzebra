@@ -1,0 +1,5 @@
+# 这些文件必须在任何系统上都是 LF 换行：带了 CR 的话 bash 会报「bad interpreter」
+*.sh         text eol=lf
+Makefile     text eol=lf
+packaging/*  text eol=lf
+.github/**   text eol=lf

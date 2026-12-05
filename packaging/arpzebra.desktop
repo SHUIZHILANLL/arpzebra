@@ -1,0 +1,7 @@
+[Desktop Entry]
+Type=Application
+Name=arpZebra
+Comment=ARP / NDP 中间人学习工具（Web UI）
+Exec=arpzebra
+Terminal=true
+Categories=Network;

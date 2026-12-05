@@ -1,6 +1,6 @@
 # arpZebra
 
-> Windows 下的 ARP / NDP + DNS 欺骗工具集，带 Web UI、一键启动和实时流量统计。
+> Windows / Linux 下的 ARP / NDP + DNS 欺骗工具集，带 Web UI、一键启动和实时流量统计。
 > 仅用于**自己拥有或获得明确授权**的网络环境。
 
 ---
@@ -11,32 +11,39 @@
 
 核心能力：
 
-- **一键启动** — 双击 `START.bat`：自动提权、清理残留实例、装依赖、开浏览器
-- **ARP 欺骗** — 抢答目标的 ARP 请求，并持续推送伪造 ARP
+- **一键启动** — Windows 双击 `START.bat`，Linux 运行 `./start.sh`：自动提权、清理残留实例、装依赖、开浏览器
+- **Windows / Linux 通用** — 同一套代码，系统相关的部分单独放在 `plat` 模块里
+- **ARP 欺骗** — 持续推送伪造 ARP（命令行版 `arp_flood.py` 另加抢答，仅 Windows）
 - **IPv6 (NDP) 欺骗** — RA + NA，双向转发，与 IPv4 共用同一套 DNS 规则
 - **流量转发** — 双向转发，目标网络不中断
 - **DNS 捕获 / 伪造** — 记录目标访问的每一个域名，把指定域名解析到任意 IP
 - **劫持服务器** — 假页面 / 302 跳转 / 反向代理（仅 HTTP）
 - **设备发现** — 被动监听、主动扫描、每 15 秒轮询已知 IP
-- **退出自动恢复** — `Ctrl+C` 或直接关窗口，都会把目标的 ARP / NDP 改回去
+- **退出自动恢复** — `Ctrl+C`、直接关窗口 / 关终端、`kill`，都会把目标的 ARP / NDP 改回去
 
 ---
 
 ## 环境要求
 
-| 项 | 要求 |
-|---|---|
-| 系统 | Windows 10 / 11 |
-| Python | 3.10+（`START.bat` 会自己找，自动跳过微软商店的占位程序） |
-| 抓包驱动 | [Npcap](https://npcap.com/)（安装时**必须**勾选 WinPcap API 兼容模式） |
-| 权限 | 管理员（Npcap 需要） |
-| 依赖 | `pip install -r requirements.txt`（scapy、flask、rich；一键启动会自动装） |
+Web UI（推荐入口）在两个系统上都能跑：
+
+| 项 | Windows | Linux |
+|---|---|---|
+| 系统 | Windows 10 / 11 | Debian / Ubuntu 系（其他发行版未测试） |
+| Python | 3.10+（`START.bat` 会自己找，自动跳过微软商店的占位程序） | 3.10+，需要 `python3-venv` |
+| 抓包驱动 | [Npcap](https://npcap.com/)（安装时**必须**勾选 WinPcap API 兼容模式） | [libpcap](https://packages.debian.org/stable/libpcap0.8)（`sudo apt install libpcap0.8`，Debian / Ubuntu 桌面版一般自带；`start.sh` 会检查） |
+| 权限 | 管理员（Npcap 需要） | root（`./start.sh` 会自动用 sudo 重新启动） |
+| 依赖 | `pip install -r requirements.txt`（一键启动会自动装） | 同左（一键启动会装进 `.venv`） |
+
+**Linux 上要打真机，Linux 本身必须连在那个局域网里。** WSL2 默认是 NAT，和手机不在同一个二层，打不到手机；虚拟机桥接 Wi-Fi 网卡通常也不通。可以用双系统、Live USB，或者接有线的机器。
+
+独立脚本（`arp_flood.py` 等）只在 Windows 上运行：它们用 Npcap 的设备名和 PowerShell。Linux 上请用 Web UI，功能是这些脚本的超集。
 
 ---
 
 ## 快速开始
 
-### 1. 一键启动（推荐）
+### 1. Windows 一键启动
 
 双击 `START.bat`。它会自动：申请管理员权限 → 结束本工具的残留实例 → 装缺失依赖 → 启动 → 打开浏览器。
 
@@ -49,10 +56,50 @@
 
 命令行参数：`START.bat --restart`（已在运行也重启）· `--no-browser`（不开浏览器）· `--status`（只看端口状态）
 
-### 2. 手动启动（管理员 PowerShell）
+### 2. Linux 启动
+
+```bash
+git clone https://github.com/SHUIZHILANLL/arpzebra && cd arpzebra
+./start.sh
+```
+
+`start.sh` 和 `START.bat` 做同样的事：建虚拟环境 `.venv` → 装依赖 → 用 sudo 重新启动自己 → 清理残留 → 启动 → 开浏览器。流程、快捷键、参数都与 Windows 相同。第一次运行会要你输入 sudo 密码。
+
+几点说明：
+
+- **不要用 `sudo ./start.sh`**：权限由启动器自己申请；用 sudo 跑会把虚拟环境里的文件变成 root 拥有
+- 提示没有执行权限时：`chmod +x start.sh`，或者用 `bash start.sh`
+- **关掉终端窗口也会恢复目标的 ARP / NDP**，和 `Ctrl+C`、`kill` 一样
+- 桌面环境下浏览器以你自己的用户身份打开（服务本身是 root）
+
+想装成系统里的一个命令和应用菜单项：
+
+```bash
+sudo make install      # 生成 /usr/local/bin/arpzebra 和应用菜单项
+arpzebra               # 在终端里运行
+sudo make uninstall
+```
+
+没有图形界面的机器（SSH、服务器）：
+
+```bash
+./start.sh             # 检测到没有图形界面，不会去开浏览器
+# 在你自己的电脑上执行，然后浏览器打开 http://127.0.0.1:5005/v3
+ssh -L 5005:127.0.0.1:5005 用户@那台机器
+```
+
+服务只监听 `127.0.0.1`，端口转发过来就能用，不需要对外暴露端口。
+
+### 3. 手动启动
 
 ```powershell
+# Windows：管理员 PowerShell
 python arpzebra/arzebra_v3.py
+```
+
+```bash
+# Linux（-B：root 运行不往仓库里写字节码）
+sudo .venv/bin/python -B arpzebra/arzebra_v3.py
 ```
 
 浏览器打开
@@ -61,10 +108,10 @@ python arpzebra/arzebra_v3.py
 http://127.0.0.1:5005/v3
 ```
 
-### 3. 界面操作
+### 4. 界面操作
 
 ```
-① 顶部网卡下拉框 → 选中你的网卡（自动优先选 192.168. / 172.20. 开头的）
+① 顶部网卡下拉框 → 默认已选中正在上网的那张，不对就手动选
 ② 输入目标 IP →「探测」→ 确认拿到真实 MAC（或开「自动发现」，从列表里点选）
 ③ 协议：IPv4 (ARP) / IPv6 (NDP) / 双栈
 ④「▶ 开始欺骗」
@@ -73,7 +120,7 @@ http://127.0.0.1:5005/v3
 ⑦「■ 停止」→ ARP / NDP 自动恢复
 ```
 
-### 4. 命令行脚本（无 UI）
+### 5. 命令行脚本（无 UI，仅 Windows）
 
 ```powershell
 # 高频压制模式（主力）
@@ -102,25 +149,28 @@ python arpzebra/ndp_spoof.py 60
 
 ## 工具清单
 
-| 文件 | 用途 | 备注 |
-|---|---|---|
-| `START.bat` + `arpzebra/launch.py` | **一键启动器** | 推荐入口 |
-| `arpzebra/arzebra_v3.py` | Web UI 前端（端口 5005） | 推荐入口 |
-| `arpzebra/arzebra_v2.py` | Web 后端 + 全部 API（含 IPv6 模块、劫持服务器） | v3 复用它 |
-| `arpzebra/arzebra_web.py` | 早期 Web UI（端口 5000） | 旧版 |
-| `arpzebra/arp_flood.py` | 高频压制 + 抢答 + 转发 | **主力攻击脚本** |
-| `arpzebra/arp_race.py` | 只在目标请求时抢答 | |
-| `arpzebra/test_spoof.py` | 最简单的欺骗测试 | 脚本化验证 |
-| `arpzebra/arp_diag.py` | 全过程诊断 | 记录每个 ARP 包，判断竞争 |
-| `arpzebra/arp_probe.py` | 单 IP 探测 | 看回复的 MAC 是谁的 |
-| `arpzebra/arp_live.py` / `arp_watch.py` | 被动监听 | 发现设备 |
-| `arpzebra/arp_scan_multi.py` / `scan_real.py` / `scan_seg.py` | 扫描 | 过滤网关代答 |
-| `arpzebra/ndp_spoof.py` | IPv6 NDP 欺骗（RA + NA + 双向转发） | 独立版 |
-| `arpzebra/ra_kill.py` | 发 `lifetime=0` 的 RA，让目标降级到 IPv4 | 广播，影响整个广播域 |
-| `arpzebra/diag_raw.py` | 纯监听统计，不欺骗 | 判断目标的帧在不在网卡上 |
-| `arpzebra/arzebra_win.py` | 命令行 CLI（rich 界面） | |
-| `arpzebra/arzebra.py` | Linux 版 | 虚拟机内使用 |
-| `fake_server.py` | 独立的劫持服务器 | 功能已并入 Web UI |
+| 文件 | 用途 | 平台 | 备注 |
+|---|---|---|---|
+| `START.bat` / `start.sh` + `arpzebra/launch.py` | **一键启动器** | Win / Linux | 推荐入口 |
+| `arpzebra/arzebra_v3.py` | Web UI 前端（端口 5005） | Win / Linux | 推荐入口 |
+| `arpzebra/arzebra_v2.py` | Web 后端 + 全部 API（含 IPv6 模块、劫持服务器） | Win / Linux | v3 复用它 |
+| `arpzebra/plat.py`、`plat_win.py`、`plat_linux.py` | 平台层：网卡、网关、邻居表、端口占用、提权 | 各管一个系统 | 后端、前端、启动器都通过它访问系统 |
+| `Makefile` + `packaging/` | `make install`：装成 `arpzebra` 命令和应用菜单项 | Linux | 可选 |
+| `tests/` | 回归测试、端到端测试 | Win / Linux | 见「测试」 |
+| `arpzebra/arp_flood.py` | 高频压制 + 抢答 + 转发 | Win | **主力攻击脚本** |
+| `arpzebra/arp_race.py` | 只在目标请求时抢答 | Win | |
+| `arpzebra/test_spoof.py` | 最简单的欺骗测试 | Win | 脚本化验证 |
+| `arpzebra/arp_diag.py` | 全过程诊断 | Win | 记录每个 ARP 包，判断竞争 |
+| `arpzebra/arp_probe.py` | 单 IP 探测 | Win | 看回复的 MAC 是谁的 |
+| `arpzebra/arp_live.py` / `arp_watch.py` | 被动监听 | Win | 发现设备 |
+| `arpzebra/arp_scan_multi.py` / `scan_real.py` / `scan_seg.py` | 扫描 | Win | 过滤网关代答 |
+| `arpzebra/ndp_spoof.py` | IPv6 NDP 欺骗（RA + NA + 双向转发） | Win | 独立版 |
+| `arpzebra/ra_kill.py` | 发 `lifetime=0` 的 RA，让目标降级到 IPv4 | Win | 广播，影响整个广播域 |
+| `arpzebra/diag_raw.py` | 纯监听统计，不欺骗 | Win | 判断目标的帧在不在网卡上 |
+| `arpzebra/arzebra_win.py` | 命令行 CLI（rich 界面） | Win | |
+| `arpzebra/arzebra_web.py` | 早期 Web UI（端口 5000） | Win | 旧版 |
+| `arpzebra/arzebra.py` | 旧的命令行 Linux 版 | Linux | 没有 IPv6，不再维护；Linux 请用 Web UI |
+| `fake_server.py` | 独立的劫持服务器 | | 功能已并入 Web UI |
 
 ---
 
@@ -132,7 +182,7 @@ python arpzebra/ndp_spoof.py 60
 
 **抢答模式（被动）**：监听目标的 ARP 请求（「谁是网关？」），抢在真网关前回复。优势：目标正在等答案，谁先回信谁被采信。
 
-Web UI 两个都做：持续推送 + 监听目标请求。`arp_flood.py` 是高频版本（每 0.3 秒）。
+Web UI 做的是持续推送（每 1.5 秒一次）。`arp_flood.py` 是两者结合的高频版本：每 0.3 秒推送，并在目标发出请求时抢答。
 
 ### IPv6：NDP 欺骗
 
@@ -172,7 +222,43 @@ if mac.lower() == gw_mac.lower() and ip != gateway:
 
 ### 退出必须恢复
 
-停止时要把目标和网关两边的表都改回真实 MAC。`Ctrl+C`、`Ctrl+Break`、直接点 X 关窗口三条路径都会恢复；关窗口时系统只给约 5 秒，所以走的是无等待的快速恢复。
+停止时要把目标和网关两边的表都改回真实 MAC。
+
+- Windows：`Ctrl+C`、`Ctrl+Break`、直接点 X 关窗口三条路径都会恢复；关窗口时系统只给约 5 秒，所以走的是无等待的快速恢复。
+- Linux：`Ctrl+C`、`kill`（SIGTERM）、关终端（SIGHUP）。SIGHUP 时终端已经没了，所以先做快速恢复再直接退出。
+
+### 跨平台是怎么做的
+
+欺骗、转发、DNS、NDP 的代码不区分系统。真正因系统而异的只有「怎么问系统要信息」和「怎么提权」，这些集中在 `arpzebra/plat.py` 背后的两个实现里：
+
+| 需要知道什么 | Windows（`plat_win.py`） | Linux（`plat_linux.py`） |
+|---|---|---|
+| 有哪些网卡、抓包时怎么称呼它 | 注册表里的 GUID，抓包用 `\Device\NPF_{GUID}` | 内核的网卡表，抓包直接用网卡名（`wlan0`） |
+| 网关、IPv6 默认路由 | PowerShell 一次查全，缓存 60 秒 | `/proc/net/route`、`ip -6 route` |
+| 系统的 ARP / 邻居表 | PowerShell `Get-NetNeighbor` | `/proc/net/arp`、`ip -6 neigh` |
+| 端口被谁占着 | `netstat -ano` | `/proc/net/tcp` + 遍历 `/proc/*/fd` |
+| 残留的本工具实例 | WMI 查进程命令行 | `/proc/*/cmdline`，并且只认同一个网络命名空间里的 |
+| 提权 | UAC 弹窗 | `sudo` 重新启动自己 |
+
+Linux 上还有一处专门的处理：**装了 Docker 或开过路由的机器，内核 IP 转发默认是开的**。本工具在用户态转发，内核再转一遍会重复发包，还会向目标发 ICMP 重定向。所以欺骗期间先把所选网卡的转发关掉，结束后还原。
+
+---
+
+## 测试
+
+```bash
+# Windows / Linux：单元 + 集成回归，不需要管理员，也不真发包
+python -X utf8 tests/run_all.py
+
+# Linux：端到端测试，需要 root
+sudo tests/netns_e2e.sh
+```
+
+端到端测试用网络命名空间搭出「路由器 + 受害机 + 攻击机」三台机器，在上面跑真实的 arpZebra 和真实的 ARP / NDP 欺骗，验证 63 项：受害机的 ARP 表被改、流量仍能双向转发、DNS 劫持拿到假页面、点停止 / `kill` / 关终端后都能恢复。全程在隔离的命名空间里，不碰本机真实的网卡和端口。
+
+两个平台的回归（Windows 177 项 / Linux 177 项 + 端到端 63 项）都已在真实环境上全过：Windows 在本机、Linux 在 Ubuntu 22.04 的虚拟机上，含真实启动路径（提权、`Ctrl+C`、`kill`、`--restart`、`make install`、全新检出第一次运行）。
+
+推送到 GitHub 后，Actions 会在 Windows 和 Ubuntu 上各跑一遍（Ubuntu 上含端到端测试）。
 
 ---
 
@@ -239,11 +325,11 @@ connectivitycheck.vivo.com.cn
 
 **解决**：提高推送频率（`arp_flood.py` 用 0.3 秒间隔），并监听网关宣告后立即反击。
 
-### 多个 python 进程抢 Npcap
+### 多个 python 进程抢抓包句柄
 
 多次启动、旧实例没退干净。
 
-**解决**：用 `START.bat` 启动，它会先让旧实例恢复 ARP 再结束它。别用 `taskkill /IM python.exe`，那会把无关的 python 一起杀掉。
+**解决**：用 `START.bat` 或 `./start.sh` 启动，它会先让旧实例恢复 ARP 再结束它。Windows 上别用 `taskkill /IM python.exe`，Linux 上别用 `pkill python`，那会把无关的 python 一起杀掉。
 
 ---
 
@@ -253,12 +339,15 @@ connectivitycheck.vivo.com.cn
 |---|---|
 | **HTTPS 站点劫持不到内容** | 只能断掉或报错，换不了页面 |
 | **加密 DNS 劫持不到** | 目标开了 DoH / DoT（Android 的「私人 DNS」）时 DNS 伪造无效 |
-| **IPv6 受 RA Guard 限制** | AP 开了 RA Guard 时 RA 欺骗无效；网关也可能忽略主动 NA，此时 IPv6 只有上行经过本机 |
+| **IPv6 受 RA Guard 限制** | AP 开了 RA Guard 时 RA 欺骗无效；网关或目标开了 `drop_unsolicited_na`（如 `sysctl net.ipv6.conf.eth0.drop_unsolicited_na=1`）时主动 NA 会被丢弃，此时 IPv6 只有上行经过本机 |
 | **无法跨 AP** | 不同 AP 的广播域隔离 |
 | **客户端隔离无效** | AP 禁止客户端间单播时，数据层被断 |
 | **Android ARP 防护** | 部分系统会校验冲突的 ARP 回复 |
 | **扫描被网关污染** | Proxy ARP 环境无法全段扫描 |
-| **含环境相关的硬编码** | 网关 MAC、`172.20.` 网段判断、部分脚本的默认目标 IP 都来自最初的实验环境，换网络需要改 |
+| **推送模式的间隙** | 欺骗按 1.5 秒的周期持续推送，目标或网关刚把表改回去的间隙里，第一拨包仍走旧路径，等下一次推送才拉回来；表现为统计里偶尔掉几个包，属正常 |
+| **虚拟网卡上的目标（仅测试相关）** | veth / 部分虚拟网卡不计算校验和，工具把抓到的帧原样从用户态重发时会被对端丢弃。做网络命名空间类的测试要 `ethtool -K <网卡> tx off rx off`；真网卡不受影响 |
+| **含环境相关的硬编码** | 界面用 `172.20.` 网段给网络打「校园网」标签并提示是否可用，来自最初的实验环境，换网络需要改 `arzebra_v3.py` 里的 `CAMPUS_PREFIX`（只影响提示，不影响功能） |
+| **Linux 真机需要 Linux 直接连在局域网里** | WSL2 默认 NAT、虚拟机桥接 Wi-Fi 通常都到不了手机的二层，见「环境要求」 |
 
 ---
 
@@ -266,24 +355,36 @@ connectivitycheck.vivo.com.cn
 
 ```
 arpzebra/
-├── arpzebra/              # 所有 Python 脚本
+├── arpzebra/              # 服务本体 + 早期的独立脚本
 │   ├── arzebra_v3.py      # Web 前端（推荐入口）
 │   ├── arzebra_v2.py      # Web 后端 + API（含 IPv6、劫持服务器）
-│   ├── launch.py          # 一键启动器
-│   ├── arp_flood.py       # 主力攻击
-│   ├── arp_diag.py        # 诊断
-│   ├── ndp_spoof.py       # IPv6 NDP（独立版）
-│   ├── ra_kill.py         # IPv6 降级
+│   ├── plat.py            # 平台层入口：按系统选下面的一个
+│   ├── plat_win.py        #   Windows：Npcap 设备名 + PowerShell
+│   ├── plat_linux.py      #   Linux：网卡名 + /proc + iproute2
+│   ├── launch.py          # 一键启动器（START.bat 和 start.sh 都调用它）
+│   ├── arp_flood.py       # 主力攻击（仅 Windows）
+│   ├── arp_diag.py        # 诊断（仅 Windows）
+│   ├── ndp_spoof.py       # IPv6 NDP（独立版，仅 Windows）
+│   ├── ra_kill.py         # IPv6 降级（仅 Windows）
 │   └── ...
+├── tests/                 # 回归测试和端到端测试
+│   ├── run_all.py         #   一次跑完所有回归脚本
+│   ├── netns_e2e.sh       #   端到端测试（Linux，需要 root）
+│   └── netns_node.py      #   端到端测试里的「路由器 / 受害机」节点
+├── packaging/             # make install 用的启动包装脚本和桌面菜单项
+├── .github/workflows/     # 推送后自动跑测试
 ├── config/
 │   └── clash-tokyo.example.yaml   # 代理配置模板（脱敏）
 │                                  # dns-win.yaml 为本地生成，已在 .gitignore 中排除
 ├── docs/
 │   ├── 实验记录.md        # 排查过程
 │   └── 技术总结.md        # 项目现状、已知问题、待办
-├── START.bat              # 双击启动
+├── START.bat              # Windows 双击启动
+├── start.sh               # Linux 一键启动
+├── Makefile               # make install / uninstall / test
 ├── fake_server.py         # 独立的劫持服务器
 ├── index.html             # 假页面
+├── .gitattributes         # shell 脚本等强制 LF 换行
 ├── .gitignore
 ├── requirements.txt
 └── README.md

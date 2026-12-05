@@ -1,0 +1,3 @@
+#!/bin/sh
+# arpZebra 启动器（由 make install 生成）。权限由 launch.py 自己申请，所以这里不加 sudo。
+exec "@PREFIX@/.venv/bin/python" "@PREFIX@/arpzebra/launch.py" "$@"

@@ -1,0 +1,44 @@
+name: tests
+
+on: [push, pull_request]
+
+jobs:
+  # 单元 + 集成回归：不需要管理员 / root，也不真发包
+  unit:
+    strategy:
+      matrix:
+        os: [windows-latest, ubuntu-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: 安装依赖
+        run: pip install -r requirements.txt
+      - name: 回归测试
+        run: python -X utf8 tests/run_all.py
+
+  # 端到端：用网络命名空间搭三台「机器」，跑真实的 ARP / NDP 欺骗。需要 root，只在 Linux 上有意义
+  e2e:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: 虚拟环境 + 依赖（start.sh 默认用的就是 .venv）
+        run: |
+          python -m venv .venv
+          .venv/bin/pip install -r requirements.txt
+      - name: 单元测试 + 端到端测试（root）
+        run: sudo -E .venv/bin/python -X utf8 tests/run_all.py --e2e
+      - name: 安装 / 卸载（make install 生成的 arpzebra 命令）
+        run: |
+          sudo make install
+          /usr/local/bin/arpzebra --status
+          sudo make uninstall
+      - name: start.sh --status
+        run: ./start.sh --status
