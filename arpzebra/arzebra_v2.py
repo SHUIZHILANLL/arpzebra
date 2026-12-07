@@ -11,6 +11,7 @@ S["npf"] 是抓包用的网卡标识：Windows 上是 Npcap 设备名，Linux �
 """
 import errno
 import json
+import collections
 import os
 import re
 import socket
@@ -39,6 +40,25 @@ S = {
     "start_ts": 0, "flow": [], "err": "", "watch_count": 0,
 }
 LK = threading.Lock()
+
+# ---------- 统一事件流 ----------
+# 所有模块的动静（设备、欺骗启停、DNS、劫持请求、错误）都进这一条结构化流，
+# /api/events 和界面「实时事件」面板消费同一份数据（借鉴 bettercap 的 events.stream）。
+_EV_LOCK = threading.Lock()
+_EV_SEQ = 0
+_EV = collections.deque(maxlen=2000)   # 环形缓冲：重度使用约 20-30 分钟的量
+
+
+def emit(tag, **data):
+    """发一条事件。任何线程都能调，绝不抛错——事件永远不能影响主流程"""
+    global _EV_SEQ
+    try:
+        with _EV_LOCK:
+            _EV_SEQ += 1
+            _EV.append({"id": _EV_SEQ, "t": time.strftime("%H:%M:%S"),
+                        "tag": tag, "data": data})
+    except Exception:
+        pass
 
 
 def vendor(mac):
@@ -159,6 +179,7 @@ def add_device(ip, mac, source):
                 return False
             S["devices"][ip] = {"mac": mac, "first": now, "last": now,
                                 "hits": 1, "source": source}
+            emit("device.new", ip=ip, mac=macl, source=source)
             return True
     with LK:
         now = time.time()
@@ -171,6 +192,7 @@ def add_device(ip, mac, source):
             return False
         S["devices"][ip] = {"mac": mac, "first": now, "last": now,
                             "hits": 1, "source": source}
+        emit("device.new", ip=ip, mac=macl, source=source)
         return True
 
 
@@ -200,6 +222,7 @@ def watch_loop():
             except Exception as e:
                 with LK:
                     S["err"] = f"watch: {str(e)[:60]}"
+                emit("error", source="watch", message=str(e)[:60])
                 time.sleep(1)
     finally:
         with LK:
@@ -362,6 +385,7 @@ def _httpd_log(method, client, host, path):
         })
         if len(_HTTPD["log"]) > 100:
             _HTTPD["log"] = _HTTPD["log"][-100:]
+    emit("hijack.request", method=method, client=client, host=host, path=path[:60])
 
 
 def _load_index_html():
@@ -516,6 +540,7 @@ def start_hijack_server(mode="fake", redirect_to="", port=80):
             t = threading.Thread(target=srv.serve_forever, daemon=True)
             t.start()
             _HTTPD["thread"] = t
+            emit("server.start", port=int(port), mode=mode)
             return True, ""
         except OSError as e:
             last_err = str(e)[:100]
@@ -536,10 +561,12 @@ def start_hijack_server(mode="fake", redirect_to="", port=80):
         if others:
             last_err = "端口 %d 已被其他进程占用（PID %s）" % (port, ", ".join(others))
     _HTTPD["error"] = last_err
+    emit("error", source="hijack", message=last_err)
     return False, last_err
 
 
 def stop_hijack_server():
+    was = _HTTPD["running"]
     try:
         if _HTTPD["server"]:
             _HTTPD["server"].shutdown()
@@ -548,6 +575,8 @@ def stop_hijack_server():
         pass
     _HTTPD["server"] = None
     _HTTPD["running"] = False
+    if was:
+        emit("server.stop", port=_HTTPD["port"])
     return True
 
 
@@ -726,6 +755,7 @@ def _v6_ra_loop():
         except Exception as e:
             with LK:
                 _V6["err"] = "RA: %s" % str(e)[:50]
+            emit("error", source="v6.ra", message=str(e)[:50])
         time.sleep(2.0)
 
 
@@ -752,6 +782,7 @@ def _v6_na_gw_loop():
         except Exception as e:
             with LK:
                 _V6["err"] = "NA_gw: %s" % str(e)[:50]
+            emit("error", source="v6.na_gw", message=str(e)[:50])
         time.sleep(5.0)
 
 
@@ -919,11 +950,13 @@ def _v6_sniff_loop():
                         S["dns_log"].append({"t": time.strftime("%H:%M:%S"), "q": qn})
                         if len(S["dns_log"]) > 600:
                             S["dns_log"] = S["dns_log"][-600:]
+                    fake = None
                     if int(qd.qtype) in (1, 28):      # A / AAAA
                         fake = dns_match(qn)
-                        if fake:
-                            _v6_dns_reply(pkt, fake)
-                            return          # 已伪造，不转发原始查询
+                    emit("dns.query", name=qn, hit=bool(fake))
+                    if fake:
+                        _v6_dns_reply(pkt, fake)
+                        return          # 已伪造，不转发原始查询
 
             if is_up and gw_mac:
                 sendp(Ether(src=S["mymac"], dst=gw_mac) / pkt[IPv6],
@@ -949,6 +982,7 @@ def _v6_sniff_loop():
             except Exception as e:
                 with LK:
                     _V6["err"] = "v6sniff: %s" % str(e)[:50]
+                emit("error", source="v6.sniff", message=str(e)[:50])
                 time.sleep(1)
     finally:
         with LK:
@@ -1008,6 +1042,7 @@ def _v6_start(target=None):
     threading.Thread(target=_v6_ra_loop, daemon=True).start()
     threading.Thread(target=_v6_na_gw_loop, daemon=True).start()
     threading.Thread(target=_v6_sniff_loop, daemon=True).start()
+    emit("v6.start", target=tgt_ip, my_gua=_V6["my_gua"])
     return True, ""
 
 
@@ -1047,6 +1082,7 @@ def _v6_stop(fast=False):
                 sendp(fix, iface=S["npf"], verbose=0)
     except Exception:
         pass
+    emit("v6.stop", learned=len(_V6.get("learned") or []))
     return True
 
 
@@ -1121,6 +1157,7 @@ def spoof_loop():
         except Exception as e:
             with LK:
                 S["err"] = f"spoof: {str(e)[:60]}"
+            emit("error", source="spoof", message=str(e)[:60])
         time.sleep(1.5)
 
 
@@ -1211,6 +1248,8 @@ def dns_reply(pkt, qn, fake):
         sendp(resp, iface=S["npf"], verbose=0)
         with LK:
             S["dns_spoofed"] += 1
+        qns = qn.decode(errors="replace").rstrip(".") if isinstance(qn, (bytes, bytearray)) else str(qn)
+        emit("dns.spoofed", name=qns, addr=ip)
     except Exception:
         pass
 
@@ -1242,6 +1281,8 @@ def _v6_dns_reply(pkt, fake):
         sendp(resp, iface=S["npf"], verbose=0)
         with LK:
             S["dns_spoofed"] += 1
+        emit("dns.spoofed", name=qd.qname.decode(errors="replace").rstrip("."),
+             addr=ip if qtype == 1 else _V6.get("my_gua"))
     except Exception:
         pass
 
@@ -1279,6 +1320,7 @@ def sniff_loop():
                         if len(S["dns_log"]) > 600:
                             S["dns_log"] = S["dns_log"][-600:]
                     fake = dns_match(qn)
+                    emit("dns.query", name=qn, hit=bool(fake))
                     if fake:
                         dns_reply(pkt, pkt[DNS].qd.qname, fake)
                         return
@@ -1304,6 +1346,7 @@ def sniff_loop():
         except Exception as e:
             with LK:
                 S["err"] = f"sniff: {str(e)[:60]}"
+            emit("error", source="sniff", message=str(e)[:60])
             if not S["running"]:
                 break
             time.sleep(1)
@@ -1330,6 +1373,7 @@ def restore_arp(fast=False):
             sendp([p1, p2], iface=S["npf"], verbose=0)
             if i < rounds - 1:
                 time.sleep(gap)
+        emit("restore.done", fast=fast)
     except Exception:
         pass
 
@@ -1596,6 +1640,7 @@ def api_start():
         kernel_fwd_on()      # 内核转发开着时会和用户态转发重复发包
         threading.Thread(target=spoof_loop, daemon=True).start()
         threading.Thread(target=sniff_loop, daemon=True).start()
+        emit("spoof.start", target=t, mac=tmac, gateway=S["gateway"])
         return ok(target=t, target_mac=tmac, gateway_mac=gwmac)
     except Exception as e:
         return err(f"start: {e}\n{traceback.format_exc()[:300]}", 500)
@@ -1608,6 +1653,7 @@ def api_stop():
         time.sleep(0.2)
         restore_arp()
         kernel_fwd_off()
+        emit("spoof.stop", target=S["target"])
         return ok()
     except Exception as e:
         return err(f"stop: {e}", 500)
@@ -1652,6 +1698,20 @@ def api_stats():
             })
     except Exception as e:
         return err(f"stats: {e}", 500)
+
+
+@app.route("/api/events")
+def api_events():
+    """统一事件流：?from=<上次拿到的最大 id>&n=<最多几条>，返回 id > from 的事件（最新在尾）"""
+    try:
+        frm = request.args.get("from", 0, type=int)
+        n = max(1, min(request.args.get("n", 200, type=int), 1000))
+        with _EV_LOCK:
+            evs = [e for e in _EV if e["id"] > frm][-n:]
+            cur = _EV_SEQ
+        return jsonify(ok=True, cursor=cur, events=evs)
+    except Exception as e:
+        return err(f"events: {e}", 500)
 
 
 # ---------- 前端 ----------
@@ -2002,6 +2062,9 @@ setInterval(poll,1000);
 </body>
 </html>
 """
+
+emit("session.start", pid=os.getpid())
+
 
 if __name__ == "__main__":
     if not is_admin():

@@ -133,6 +133,21 @@ canvas{width:100%;height:64px;display:block;margin:4px 0 8px;background:#0d131c;
 #dnsWrap .q.hit{color:var(--ok)}
 #dnsWrap .q.pass{color:#8b98ab}
 
+/* 实时事件流 */
+#evHead{display:flex;align-items:center;gap:8px;margin-bottom:8px}
+#evFilter{width:auto;flex:1;font-size:11px;padding:4px 8px}
+#evWrap{max-height:230px;overflow-y:auto;font-size:11px}
+.evline{display:flex;gap:8px;padding:2.5px 0;border-bottom:1px solid #131a24;word-break:break-all}
+.evline .t{color:var(--dim);flex:0 0 58px}
+.evline .tag{flex:0 0 118px;font-family:monospace;overflow:hidden;text-overflow:ellipsis}
+.evline .msg{flex:1;color:#8b98ab}
+.evline.dns .tag{color:var(--bl)}   .evline.dns .msg{color:#9db8dd}
+.evline.device .tag{color:var(--ok)}
+.evline.spoof .tag{color:var(--acc,#a855f7);color:#c084fc}
+.evline.hijack .tag{color:var(--yl)}
+.evline.error .tag{color:var(--rd)} .evline.error .msg{color:#f0a8a3}
+.evline.state .tag{color:var(--cy)}
+
 /* 操作日志 */
 #logWrap{max-height:150px;overflow-y:auto;font-size:11.5px;background:#0a0e14;
   border:1px solid var(--bd);border-radius:5px;padding:6px}
@@ -374,6 +389,22 @@ placeholder="dns:
     <div class="card">
       <h3>实时 DNS <span class="cnt" id="dnsLogCnt">0</span></h3>
       <div id="dnsWrap"><div style="color:#4b5563">等待...</div></div>
+    </div>
+
+    <div class="card">
+      <h3>实时事件 <span class="cnt" id="evCnt">0</span></h3>
+      <div id="evHead">
+        <select id="evFilter">
+          <option value="">全部</option>
+          <option value="dns.">DNS</option>
+          <option value="device.">设备</option>
+          <option value="spoof">欺骗启停</option>
+          <option value="hijack">劫持请求</option>
+          <option value="error">错误</option>
+        </select>
+        <span class="mono" style="font-size:10px">每秒刷新</span>
+      </div>
+      <div id="evWrap"><div style="color:#4b5563">等待...</div></div>
     </div>
   </div>
 </div>
@@ -955,6 +986,59 @@ function renderDns(d){
   box.innerHTML = html;
 }
 
+/* ---------- 统一事件流 ---------- */
+let evCursor = 0;          // 游标：只拉 id 比它大的增量
+const evBuf = [];          // 客户端事件缓冲（最新在前渲染，上限 300）
+const EV_MAX = 300, EV_SHOW = 80;
+
+function evClass(tag){
+  if(tag.startsWith('dns.')) return 'dns';
+  if(tag.startsWith('device.')) return 'device';
+  if(tag.startsWith('spoof') || tag === 'v6.start' || tag === 'v6.stop' || tag === 'restore.done') return 'spoof';
+  if(tag.startsWith('hijack') || tag.startsWith('server.')) return 'hijack';
+  if(tag === 'error') return 'error';
+  return 'state';
+}
+
+function renderEvents(){
+  const f = $('evFilter').value;
+  const rows = evBuf.filter(e => !f || e.tag.startsWith(f)).slice(0, EV_SHOW);
+  $('evCnt').textContent = String(evBuf.length);
+  if(!rows.length){
+    $('evWrap').innerHTML = '<div style="color:#4b5563">暂无事件...</div>';
+    return;
+  }
+  const esc = s => String(s).replace(/</g,'&lt;').replace(/>/g,'&gt;');
+  $('evWrap').innerHTML = rows.map(e=>{
+    let msg;
+    const d = e.data || {};
+    if(e.tag === 'dns.query')        msg = esc(d.name) + (d.hit ? '  [命中规则]' : '');
+    else if(e.tag === 'dns.spoofed') msg = esc(d.name) + '  →  ' + esc(d.addr || '(NODATA)');
+    else if(e.tag === 'device.new')  msg = esc(d.ip) + '  @ ' + esc(d.mac) + '  (' + esc(d.source || '') + ')';
+    else if(e.tag === 'error')       msg = esc(d.message || '');
+    else msg = esc(Object.entries(d).map(([k,v]) => k + '=' + v).join('  '));
+    return '<div class="evline ' + evClass(e.tag) + '">'
+         + '<span class="t">' + esc(e.t) + '</span>'
+         + '<span class="tag">' + esc(e.tag) + '</span>'
+         + '<span class="msg">' + msg + '</span></div>';
+  }).join('');
+}
+
+async function pollEvents(){
+  const d = await call('/api/events?from=' + evCursor + '&n=200');
+  if(!d || !d.ok) return;
+  evCursor = d.cursor || evCursor;
+  if(d.events && d.events.length){
+    evBuf.unshift(...d.events.slice().reverse());   // 新的插前面
+    if(evBuf.length > EV_MAX) evBuf.length = EV_MAX;
+    renderEvents();
+  } else if(evBuf.length){
+    renderEvents();                                  // 过滤器切了也要重画
+  }
+}
+
+$('evFilter').onchange = renderEvents;
+
 /* ---------- 轮询 ---------- */
 async function pollOnce(){
   const d = await call('/api/stats');
@@ -976,6 +1060,7 @@ async function poll(){
   }catch(e){}
   try{ await pollServer(); }catch(e){}
   try{ await pollV6(); }catch(e){}
+  try{ await pollEvents(); }catch(e){}
 }
 
 /* IPv6 状态轮询 */

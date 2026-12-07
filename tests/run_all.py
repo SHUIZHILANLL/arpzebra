@@ -13,7 +13,7 @@ import subprocess
 import sys
 
 HERE = os.path.dirname(os.path.abspath(__file__))
-ORDER = ("test_plat.py", "test_v6.py", "test_v4.py", "test_unit.py")
+ORDER = ("test_plat.py", "test_v6.py", "test_v4.py", "test_events.py", "test_unit.py")
 PY = [sys.executable, "-X", "utf8"]
 
 
