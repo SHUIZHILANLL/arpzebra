@@ -29,6 +29,8 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
+      - name: e2e 系统依赖（netns 脚本用 ethtool 关校验和卸载；scapy 用 libpcap 编译过滤式）
+        run: sudo apt-get update && sudo apt-get install -y libpcap0.8 ethtool
       - name: 虚拟环境 + 依赖（start.sh 默认用的就是 .venv）
         run: |
           python -m venv .venv

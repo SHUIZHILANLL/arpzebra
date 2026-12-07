@@ -381,10 +381,15 @@ opened = []
 import webbrowser
 real_open = webbrowser.open
 webbrowser.open = lambda url, *a, **k: (opened.append(url), True)[1]
+# 「非 sudo 场景」：sudo -E 以 root 跑测试时（CI 的 e2e job）SUDO_USER 在环境里，
+# plat_linux.open_browser 会正确地走「以原用户身份 xdg-open」分支——这里剥掉它，测默认分支
+_su = os.environ.pop("SUDO_USER", None)
 try:
     check("open_browser（非 sudo 场景）走 webbrowser.open", plat.open_browser("http://127.0.0.1:1/v3") is True and opened == ["http://127.0.0.1:1/v3"], opened)
 finally:
     webbrowser.open = real_open
+    if _su is not None:
+        os.environ["SUDO_USER"] = _su
 check("can_pip_install 返回布尔值；提示语非空",
       isinstance(plat.can_pip_install(), bool) and all(x for x in (plat.admin_hint(), plat.port_hint(5005), plat.start_cmd())))
 check("平台层接口齐全", all(callable(getattr(plat, n)) for n in (

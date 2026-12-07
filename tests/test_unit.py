@@ -266,7 +266,11 @@ check("self_elevate 在测试环境里返回 False、不抛异常" + ("（Linux�
 elev, opened = [], []
 real = {k: getattr(launch, k) for k in ("port_state", "is_admin", "self_elevate", "_ask_restart",
                                         "port_owner", "_headless")}
-webbrowser.open = lambda url, *a, **k: (opened.append(url), True)[1]
+# 桩打在 plat.open_browser 上（launch 的真实调用点）：用 sudo -E 以 root 跑测试时
+# （CI 的 e2e job 就是这么跑的），plat_linux.open_browser 会走「以原用户身份 xdg-open」分支，
+# webbrowser.open 不会被调到——桩必须打在 launch 实际用的那层
+real_ob = plat.open_browser
+plat.open_browser = lambda url, *a, **k: (opened.append(url), True)[1]
 launch.is_admin = lambda: False
 launch.self_elevate = lambda flags: (elev.append(list(flags)), True)[1]
 launch.port_owner = lambda port=5005: [("127.0.0.1:5005", "4242")]
@@ -310,11 +314,15 @@ launch._ask_restart = real["_ask_restart"]
 check("_ask_restart 非控制台 -> 不重启（直接开浏览器）", launch._ask_restart() is False)
 for k, v in real.items():
     setattr(launch, k, v)
+plat.open_browser = real_ob
 
 print("\n== E. 子进程：就绪后才开浏览器 ==")
 P3 = free_port()
 REC = os.path.join(WORK, "browser.rec")
-b = subprocess.Popen(PY + [os.path.join(HERE, "child_srv.py"), "open", REC, str(P3)])
+# 剥掉 SUDO_USER：sudo -E 之下（CI 的 e2e job）子进程会继承它，让
+# plat_linux.open_browser 走「以原用户身份 xdg-open」分支，webbrowser 桩永远打不到
+env = {k: v for k, v in os.environ.items() if k != "SUDO_USER"}
+b = subprocess.Popen(PY + [os.path.join(HERE, "child_srv.py"), "open", REC, str(P3)], env=env)
 end = time.time() + 60
 got = ""
 while time.time() < end:
